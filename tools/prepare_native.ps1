@@ -47,8 +47,8 @@ foreach ($file in $patch, $iconCode, (Join-Path $root 'src\archive.rs')) {
 if (Select-String -LiteralPath $patch -Quiet -Pattern '^(GIT binary patch|Binary files |diff --git .*\.ico$)') {
     throw 'The native patch must contain source text only.'
 }
-$git = (Get-Command git.exe -CommandType Application -ErrorAction Stop).Source
-$rustc = (Get-Command rustc.exe -CommandType Application -ErrorAction Stop).Source
+$git = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$rustc = (Get-Command rustc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 if ($CheckOnly) {
     Write-Output 'Local input checks passed. No network request made. Patch applicability is checked during preparation.'
     return
@@ -73,7 +73,7 @@ try {
         throw 'Could not reproduce the expected Windows icon from the supplied disc.'
     }
 
-    & $git clone --quiet --no-checkout --no-tags --filter=blob:none --config core.autocrlf=false --config core.eol=lf $upstream $checkout
+    & $git clone --quiet --no-checkout --no-tags --filter=blob:none --config core.autocrlf=false --config core.eol=lf --config core.longpaths=true $upstream $checkout
     if ($LASTEXITCODE -ne 0) { throw 'Upstream clone failed.' }
     Assert-NativeDirectory $checkout
     & $git -C $checkout checkout --quiet --detach $commit

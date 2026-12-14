@@ -2,14 +2,14 @@
 
 ## O que está no projeto
 
-A análise usa o ELF `SLUS_209.09` retirado do disco americano fornecido. O SHA-256 é `8d114879fb704d328394771aec6276136bdb4ecf4c5f8de06139b7b42974038f`. O banco anotado do IDA para este índice é [Crash_USA_23880481f010.i64](../analysis/rc04/map/Crash_USA_23880481f010.i64). O banco foi gerado novamente e reaberto para conferir os endereços e linhas do módulo instalado. O mapa em `analysis/native-map-final` corresponde à versão de desenvolvimento anterior. O sufixo identifica o índice de arquivos e linhas.
+A análise usa o ELF `SLUS_209.09` retirado do disco americano fornecido. O SHA-256 é `8d114879fb704d328394771aec6276136bdb4ecf4c5f8de06139b7b42974038f`. O banco anotado do IDA para este índice é [Crash_USA_23880481f010.i64](../analysis/rc05/map/Crash_USA_23880481f010.i64). O banco foi gerado novamente e reaberto para conferir os endereços e linhas do módulo instalado. O mapa em `analysis/native-map-final` corresponde à versão de desenvolvimento anterior. O sufixo identifica o índice de arquivos e linhas.
 
 | Parte | Trabalho realizado | Onde conferir |
 |---|---|---|
 | CPU principal do PS2 | 8.692 funções do IDA com pseudocódigo e função Rust. 86.480 blocos distribuídos em 72 arquivos compilados. | [Rust por endereço](../analysis/ee-rust/functions.tsv) · [Pseudocódigo](../analysis/ee-final/functions.tsv) |
 | Processador de entrada e saída | 2.379 funções em 24 módulos IRX, incluindo 748 entradas de importação. | [Índice](../analysis/iop-rust/functions.tsv) · [Módulos e testes](iop-rust.md) |
 | Unidade vetorial | 6.662 pares de instruções e 20 posições zeradas. Outros 14 registros são dados DMA/VIF. | [Índice](../analysis/vu-rust/pairs.tsv) · [Modelo](vu-rust.md) |
-| Correspondência com a versão de PC | 7.201 ponteiros verificaram 4.205 pares de endereços. 1.944 rótulos foram gravados no banco. | [Relação verificada](../analysis/rc04/map/usa.tsv) |
+| Correspondência com a versão de PC | 7.201 ponteiros verificaram 4.205 pares de endereços. 1.944 rótulos foram gravados no banco. | [Relação verificada](../analysis/rc05/map/usa.tsv) |
 | Jogo de Windows | 8.733 funções Rust geradas para o módulo do jogo. 241 chamadas externas de plataforma. O motor e os dispositivos usam C/C++. | [Vínculo do executável](../analysis/pc-link.json) · [Índice do PC](../native/build-pc/rsgen/functions.tsv) |
 
 **São dois conjuntos de fontes.** A tradução direta segue as instruções da edição americana. Ela explicita registradores, endereços e serviços da máquina. O executável jogável parte da decompilação europeia distribuída no [TwinsanityEvolved](https://github.com/menaman123/TwinsanityEvolved/tree/fd6840f6d143b9b15036d552f26da3e767810d3f) e usa o disco americano. As contagens de funções incluem auxiliares e diferenças de compilação. Evite somar as duas medidas ou supor que cada endereço americano equivale a uma função europeia.
@@ -42,9 +42,9 @@ python tools/check_us.py
 python tools/test_ee_float.py
 python tools/iop_rust.py --check
 python tools/vu_rust.py --reference
-python tools/annotate_ee.py --rc04 --verify
+python tools/annotate_ee.py --rc05 --verify
 python tools/us_coverage.py
 ```
 
-Se o índice mudar, crie uma cópia anotada com `python tools/annotate_ee.py --rc04`. O nome muda junto com o hash do índice. [us-coverage.json](../analysis/us-coverage.json) confere os arquivos e as linhas que apontam às funções e separa o resultado da versão para PC. Os testes de campanha estão no [relatório de validação](validacao.md).
+Se o índice mudar, crie uma cópia anotada com `python tools/annotate_ee.py --rc05`. O nome muda junto com o hash do índice. [us-coverage.json](../analysis/us-coverage.json) confere os arquivos e as linhas que apontam às funções e separa o resultado da versão para PC. Os testes de campanha estão no [relatório de validação](validacao.md).
 

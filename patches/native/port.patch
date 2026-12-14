@@ -82,14 +82,15 @@ index 6aa6ae30b09842a84bc00726e94903d30a77198d..9879eead0263dd412351fd560ce1837f
  # across both directions. No module, no engine: the fiber files alone.
 diff --git a/cmake/portable.cmake b/cmake/portable.cmake
 new file mode 100644
-index 0000000000000000000000000000000000000000..405d3113f6aea60baf840813f2eb14b57328d8d2
+index 0000000000000000000000000000000000000000..b1fdd6854221400fbb908f0fa8646a474da1162c
 --- /dev/null
 +++ b/cmake/portable.cmake
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,53 @@
 +# Native Windows target. Keep the optional payload out of QA builds.
 +enable_language(RC)
 +option(TE_LOCAL_PACKAGE "Embed runtime libraries for a portable PC build" OFF)
 +set(TE_WIN_PAYLOAD "")
++set(TE_PTBR_DIR "" CACHE PATH "Optional locally generated Brazilian Portuguese menu pack")
 +if(TE_LOCAL_PACKAGE)
 +    get_filename_component(TE_AV_LIB_DIR "${FFMPEG_AVCODEC_LIBRARY}" DIRECTORY)
 +    get_filename_component(TE_AV_ROOT "${TE_AV_LIB_DIR}" DIRECTORY)
@@ -105,6 +106,17 @@ index 0000000000000000000000000000000000000000..405d3113f6aea60baf840813f2eb14b5
 +        math(EXPR TE_RES_INDEX "${TE_RES_INDEX} + 1")
 +        string(APPEND TE_WIN_PAYLOAD "${TE_RES_INDEX} RCDATA \"${dll}\"\n")
 +    endforeach()
++    if(TE_PTBR_DIR)
++        set(TE_RES_INDEX 300)
++        foreach(part mod.json data/ptbr.bank data/ptbr.font)
++            if(NOT EXISTS "${TE_PTBR_DIR}/${part}")
++                message(FATAL_ERROR "Incomplete local language pack: ${part}")
++            endif()
++            math(EXPR TE_RES_INDEX "${TE_RES_INDEX} + 1")
++            list(APPEND TE_WIN_LIBS "${TE_PTBR_DIR}/${part}")
++            string(APPEND TE_WIN_PAYLOAD "${TE_RES_INDEX} RCDATA \"${TE_PTBR_DIR}/${part}\"\n")
++        endforeach()
++    endif()
 +    target_compile_definitions(twinsanityevolved PRIVATE TE_LOCAL_PACKAGE=1)
 +    target_sources(twinsanityevolved PRIVATE runner/win/portable.cpp)
 +    target_link_options(twinsanityevolved PRIVATE /DELAYLOAD:SDL2.dll /DELAYLOAD:avcodec-62.dll
@@ -226,11 +238,488 @@ index 8eae91b5229cd39e613a8b781bce295463464885..ebd965a82dc59ff7180a3503153254e8
      uint64_t image_bytes_ = 0;
      uint64_t file_bytes_ = 0;
      uint32_t sector_stride_ = kSectorSize;   // 2048 (plain) or 2352 (raw)
+diff --git a/engine/engine/core/config/config.cpp b/engine/engine/core/config/config.cpp
+index 1a7ecd1653983167e9dcee7eabf3050386f4de5b..91e0312629b43d6fe7f4a0eda54f09c3f5d01946 100644
+--- a/engine/engine/core/config/config.cpp
++++ b/engine/engine/core/config/config.cpp
+@@ -88,7 +88,7 @@ const char* const kStartupNames[] = {"retained", "native"};
+ const char* const kRestoreModeNames[] = {"live", "relaunch"};
+ const char* const kFullscreenNames[] = {"windowed", "fullscreen", "borderless"};
+ const char* const kRenderRateNames[] = {"60", "display"};
+-const char* const kFrameRateNames[] = {"30", "60", "120", "144", "240", "uncapped"};
++const char* const kFrameRateNames[] = {"30", "60", "120", "144", "240", "uncapped", "auto", "90", "180"};
+ const char* const kTickLockNames[] = {"auto", "60", "30"};
+ 
+ const EnumTable kBackend{kBackendNames, 2};
+@@ -108,7 +108,7 @@ const EnumTable kStartup{kStartupNames, 2};
+ const EnumTable kRestoreMode{kRestoreModeNames, 2};
+ const EnumTable kFullscreen{kFullscreenNames, 3};
+ const EnumTable kRenderRate{kRenderRateNames, 2};
+-const EnumTable kFrameRate{kFrameRateNames, 6};
++const EnumTable kFrameRate{kFrameRateNames, 9};
+ const EnumTable kTickLock{kTickLockNames, 3};
+ 
+ bool Fail(std::string* err, const char* key, const std::string& v, const char* what) {
+diff --git a/engine/engine/core/config/config.h b/engine/engine/core/config/config.h
+index 11e1b7c919c9db4482c0881e002a6487f87303f9..2a0ca879653340d44d90c52ddc4ff99ab2aca9fb 100644
+--- a/engine/engine/core/config/config.h
++++ b/engine/engine/core/config/config.h
+@@ -47,7 +47,7 @@ enum class RenderRate : uint8_t { Tick60 = 0, Display };
+ // presents as fast as the renderer can with the swap interval forced off.
+ // Presentation only: nothing the title executes changes with it (not in the
+ // deterministic fingerprint, like video.vsync).
+-enum class FrameRateSel : uint8_t { Rate30 = 0, Rate60, Rate120, Rate144, Rate240, Uncapped };
++enum class FrameRateSel : uint8_t { Rate30 = 0, Rate60, Rate120, Rate144, Rate240, Uncapped, Auto, Rate90, Rate180 };
+ // video.texture_filter: the player's filtering enhancement over
+ // the textures the engine owns at load. `title` = the title's own TEX1 choice per
+ // draw (point or bilinear, mip-nearest where it authored a chain) -- the
+diff --git a/engine/engine/ipu/hle/ffmpeg_video_decoder.cpp b/engine/engine/ipu/hle/ffmpeg_video_decoder.cpp
+index 3109a1772ab6602f6f924ebe94b43303ad38c203..74e139a2b1cb84179af0c80a2d4e6895bd2b1480 100644
+--- a/engine/engine/ipu/hle/ffmpeg_video_decoder.cpp
++++ b/engine/engine/ipu/hle/ffmpeg_video_decoder.cpp
+@@ -1,7 +1,8 @@
+ // engine/ipu/hle/ffmpeg_video_decoder.cpp -- FfmpegVideoDecoder bodies (see the
+ // header). The libav call sequence is the contract: parser -> send_packet (EAGAIN:
+-// drain then retry once) -> receive_frame loop -> sws_scale to RGBA at w x h.
++// drain then retry once) -> receive_frame loop -> conversion at w x h.
+ #include "engine/ipu/hle/ffmpeg_video_decoder.h"
++#include "engine/ipu/hle/fmv_chroma.h"
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -307,6 +308,25 @@ bool FfmpegVideoDecoder::ConvertFrame(std::deque<DecodedPicture>& out) {
+         return true;
+     }
+ 
++    DecodedPicture pic;
++    pic.width = w;
++    pic.height = h;
++    const size_t rgba_bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
++    if (reconstruct_chroma_ && !planar_ && fmt == AV_PIX_FMT_YUV420P &&
++        frame_->color_range == AVCOL_RANGE_MPEG && frame_->chroma_location == AVCHROMA_LOC_LEFT &&
++        (frame_->colorspace == AVCOL_SPC_BT470BG || frame_->colorspace == AVCOL_SPC_SMPTE170M)) {
++        pic.rgba.resize(rgba_bytes);
++        if (fmv::Left420ToRgba(w, h, frame_->data[0], frame_->linesize[0], frame_->data[1], frame_->linesize[1],
++                              frame_->data[2], frame_->linesize[2], pic.rgba.data())) {
++            if (frames_decoded_ == 0 && std::getenv("TE_MOVIE_TRACE"))
++                std::fprintf(stderr, "[movie] %dx%d RGBA: left chroma interpolation\n", w, h);
++            out.push_back(std::move(pic));
++            ++frames_decoded_;
++            latch_fps();
++            return true;
++        }
++    }
++
+     if (!sws_ctx_ || sws_w_ != w || sws_h_ != h || sws_fmt_ != fmt) {
+         if (sws_ctx_) sws_freeContext(sws_ctx_);
+         sws_ctx_ = sws_getContext(w, h, static_cast<AVPixelFormat>(fmt), w, h, AV_PIX_FMT_RGBA,
+@@ -320,10 +340,6 @@ bool FfmpegVideoDecoder::ConvertFrame(std::deque<DecodedPicture>& out) {
+         sws_fmt_ = fmt;
+     }
+ 
+-    DecodedPicture pic;
+-    pic.width = w;
+-    pic.height = h;
+-    const size_t rgba_bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+     pic.rgba.resize(rgba_bytes);
+     uint8_t* dst0 = pic.rgba.data();
+     bool staged = false;
+diff --git a/engine/engine/ipu/hle/ffmpeg_video_decoder.h b/engine/engine/ipu/hle/ffmpeg_video_decoder.h
+index 38c92aec8a3b22a39f661670fbe8111807f3bf20..a0a548099482e5a4d8893c1416b0ff0e848f6e81 100644
+--- a/engine/engine/ipu/hle/ffmpeg_video_decoder.h
++++ b/engine/engine/ipu/hle/ffmpeg_video_decoder.h
+@@ -2,8 +2,8 @@
+ // over libavcodec's MPEG-2 video decoder. An elementary stream is fed through an
+ // AVCodecParserContext (packet boundaries), each packet through the decoder on the
+ // calling thread (thread_count = 1: decode order equals serve order, no worker
+-// pool), and every produced frame is converted to RGBA8 with libswscale at the
+-// picture's own size. Only this .cpp includes FFmpeg headers; the class is
++// pool), and every RGBA8 picture keeps its source size. Only the decoder's
++// .cpp includes FFmpeg headers. The class is
+ // move-only and owned by one MpegContext.
+ #pragma once
+ 
+@@ -46,6 +46,10 @@ public:
+     // chroma layout still comes out as RGBA. Off by default.
+     void SetPlanarOutput(bool on) { planar_ = on; }
+ 
++    // The PC movie client can request horizontal chroma interpolation. Other
++    // clients, including the decoder's golden tests, keep the libswscale path.
++    void SetLeftChromaReconstruction(bool on) { reconstruct_chroma_ = on; }
++
+     // The linked libavcodec as "MAJOR.MINOR.MICRO" (the decoded RGBA bytes
+     // depend on it: the per-picture golden records this string).
+     static std::string LibraryVersion();
+@@ -73,6 +77,7 @@ private:
+     bool initialized_ = false;
+     bool drained_ = false;
+     bool planar_ = false;   // SetPlanarOutput
++    bool reconstruct_chroma_ = false;
+ };
+ 
+ }  // namespace ps2r::ipu
+diff --git a/engine/engine/ipu/hle/fmv_chroma.h b/engine/engine/ipu/hle/fmv_chroma.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed0a37e027e0bd7b8ee3c00b5e3582002d9638d9
+--- /dev/null
++++ b/engine/engine/ipu/hle/fmv_chroma.h
+@@ -0,0 +1,54 @@
++// Horizontal reconstruction for the PC movie player's limited-range MPEG-2 pictures.
++#pragma once
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++
++namespace ps2r::ipu::fmv {
++
++// Left-sited 4:2:0 has a chroma sample on each even column. Preserve it, interpolate the
++// intermediate column and extend the last sample at the right edge. Never average across
++// rows: a pair of vertically adjacent pixels can belong to different fields on this disc.
++// This is the same two-row chroma association as the old unscaled swscale fast path.
++inline bool Left420ToRgba(int width, int height, const uint8_t* y, int yStride,
++                          const uint8_t* u, int uStride, const uint8_t* v, int vStride, uint8_t* rgba) {
++    if (!y || !u || !v || !rgba || width < 2 || height < 2 || width % 2 || height % 2 ||
++        yStride < width || uStride < width / 2 || vStride < width / 2) return false;
++
++    // BT.601 limited range in Q14. Twice the chroma offset keeps the half-sample
++    // precision until the final rounding. The largest sum fits in a signed 32-bit int.
++    const auto channel = [](int value) { return static_cast<uint8_t>(std::clamp(value, 0, 255 << 15) >> 15); };
++    const auto convert = [channel](uint8_t* dst, int luma, int u2, int v2) {
++        const int light = (luma - 16) * 38154 + (1 << 14);
++        dst[0] = channel(light + 26149 * v2);
++        dst[1] = channel(light - 6419 * u2 - 13320 * v2);
++        dst[2] = channel(light + 33050 * u2);
++        dst[3] = 255;
++    };
++    const int pairs = width / 2;
++    for (int row = 0; row < height; ++row) {
++        const auto* yy = y + static_cast<std::size_t>(row) * yStride;
++        const auto* uu = u + static_cast<std::size_t>(row / 2) * uStride;
++        const auto* vv = v + static_cast<std::size_t>(row / 2) * vStride;
++#if defined(__clang__) && defined(_M_X64)
++#pragma clang loop vectorize(enable)
++#endif
++        for (int x = 0; x < pairs - 1; ++x) {
++            const int next = x + 1;
++            const int cb = int(uu[x]) - 128;
++            const int cr = int(vv[x]) - 128;
++            convert(rgba, yy[2 * x], 2 * cb, 2 * cr);
++            convert(rgba + 4, yy[2 * x + 1], cb + uu[next] - 128, cr + vv[next] - 128);
++            rgba += 8;
++        }
++        const int cb2 = 2 * (int(uu[pairs - 1]) - 128);
++        const int cr2 = 2 * (int(vv[pairs - 1]) - 128);
++        convert(rgba, yy[width - 2], cb2, cr2);
++        convert(rgba + 4, yy[width - 1], cb2, cr2);
++        rgba += 8;
++    }
++    return true;
++}
++
++}  // namespace ps2r::ipu::fmv
+diff --git a/engine/engine/platform/host/host_windows.cpp b/engine/engine/platform/host/host_windows.cpp
+index 69d986f509a3da9fdb748ee5b8a120822f8ccb24..4d46e840a9f089769d6408fa046f6ab007a7c0ea 100644
+--- a/engine/engine/platform/host/host_windows.cpp
++++ b/engine/engine/platform/host/host_windows.cpp
+@@ -259,6 +259,12 @@ void PinCurrentThreadInteractive(ThreadRole role) {
+     SetThreadPriority(GetCurrentThread(), prio);
+ }
+ 
++unsigned ProcessCpus() {
++    DWORD_PTR allowed = 0, system = 0;
++    if (!GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system)) return 0;
++    return Popcount64(allowed);
++}
++
+ uint64_t ThreadCpuTimeNs() {
+     FILETIME creation, exit, kernel, user;
+     if (!GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) return 0;
+diff --git a/engine/engine/platform/host/platform.h b/engine/engine/platform/host/platform.h
+index 487498db0c9820fa5566767c79edb73346895ea7..3e7c2ed4c4bcabeb2cbb5fdc929cc7faeb2dde83 100644
+--- a/engine/engine/platform/host/platform.h
++++ b/engine/engine/platform/host/platform.h
+@@ -348,6 +348,9 @@ bool CpuDetect(bool* sse4_2, bool* avx2, bool* fma3, bool* neon, const char** ar
+ uint64_t MonotonicNowNs();   // the steady clock the TimeDomain samples
+ // The calling thread's CPU time in ns (user + kernel): clock_gettime(CLOCK_THREAD_CPUTIME_ID)
+ // on POSIX, GetThreadTimes on Win32 (100 ns units; the ClockCensus's ee_cpu_ms). 0 when refused.
++#if defined(_WIN32)
++unsigned ProcessCpus(); // logical processors available to this process, zero if unknown
++#endif
+ uint64_t ThreadCpuTimeNs();
+ // Thread-safe UTC broken-down time (gmtime_r / gmtime_s); false when the conversion fails.
+ bool GmTimeUtc(int64_t unix_seconds, struct tm* out);
+diff --git a/engine/engine/platform/ps2e/present_pacer.cpp b/engine/engine/platform/ps2e/present_pacer.cpp
+index de91e55a76c9be2f29c58c2a91fe17ad59ac3632..a7870be24532682c1168baf4617c253ae6416f4c 100644
+--- a/engine/engine/platform/ps2e/present_pacer.cpp
++++ b/engine/engine/platform/ps2e/present_pacer.cpp
+@@ -10,13 +10,13 @@ namespace ps2r {
+ namespace ps2e {
+ 
+ namespace {
+-const char* const kNames[] = {"30", "60", "120", "144", "240", "uncapped"};
+-const uint32_t kHz[] = {30, 60, 120, 144, 240, 0};
++const char* const kNames[] = {"30", "60", "120", "144", "240", "uncapped", "auto", "90", "180"};
++const uint32_t kHz[] = {30, 60, 120, 144, 240, 0, 120, 90, 180};
+ constexpr int64_t kCoarseMarginNs = 1000000;   // sleep coarsely to one millisecond before the slot
+ constexpr int64_t kFineStepNs = 100000;        // then in 100 us steps (nanosleep / the waitable timer round up)
+ }  // namespace
+ 
+-const char* PresentPacer::Name(Rate rate) { return kNames[static_cast<unsigned>(rate) < 6 ? static_cast<unsigned>(rate) : 1]; }
++const char* PresentPacer::Name(Rate rate) { return kNames[static_cast<unsigned>(rate) < 9 ? static_cast<unsigned>(rate) : 1]; }
+ 
+ bool PresentPacer::Parse(const char* text, Rate* out) {
+     if (!text || !out) return false;
+@@ -24,7 +24,7 @@ bool PresentPacer::Parse(const char* text, Rate* out) {
+     size_t n = 0;
+     for (; text[n] && n < sizeof lower - 1; ++n) lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(text[n])));
+     if (text[n]) return false;
+-    for (unsigned i = 0; i < 6; ++i) {
++    for (unsigned i = 0; i < 9; ++i) {
+         if (std::strcmp(lower, kNames[i]) == 0) {
+             *out = static_cast<Rate>(i);
+             return true;
+@@ -33,7 +33,7 @@ bool PresentPacer::Parse(const char* text, Rate* out) {
+     return false;
+ }
+ 
+-uint32_t PresentPacer::Hz(Rate rate) { return kHz[static_cast<unsigned>(rate) < 6 ? static_cast<unsigned>(rate) : 1]; }
++uint32_t PresentPacer::Hz(Rate rate) { return kHz[static_cast<unsigned>(rate) < 9 ? static_cast<unsigned>(rate) : 1]; }
+ 
+ uint32_t PresentPacer::SlotsPerTick(Rate rate, uint32_t game_hz) {
+     const uint32_t hz = Hz(rate);
+diff --git a/engine/engine/platform/ps2e/present_pacer.h b/engine/engine/platform/ps2e/present_pacer.h
+index 99897345650f646dd72ca3624a3aafe97a4f195c..4c83d9dd21ee927d1dbefc81542d63104c545ebf 100644
+--- a/engine/engine/platform/ps2e/present_pacer.h
++++ b/engine/engine/platform/ps2e/present_pacer.h
+@@ -25,7 +25,7 @@ namespace ps2e {
+ 
+ class PresentPacer {
+ public:
+-    enum class Rate : uint8_t { Rate30 = 0, Rate60, Rate120, Rate144, Rate240, Uncapped };
++    enum class Rate : uint8_t { Rate30 = 0, Rate60, Rate120, Rate144, Rate240, Uncapped, Auto, Rate90, Rate180 };
+     struct Census {
+         uint64_t slots = 0;          // slots the producer served (NextSlot .. SlotServed)
+         uint64_t late = 0;           // slots served more than one slot period after their time
+diff --git a/engine/engine/platform/ps2e/ps2e_draw.cpp b/engine/engine/platform/ps2e/ps2e_draw.cpp
+index 9d41acef592cd4612c41a3befa7b6c9f42d0cf7c..79dd6771bcfea92a7990fa653f4dcebfd93b98ae 100644
+--- a/engine/engine/platform/ps2e/ps2e_draw.cpp
++++ b/engine/engine/platform/ps2e/ps2e_draw.cpp
+@@ -1,3 +1,4 @@
++#include "engine/platform/ps2e/swap_clock.h"
+ // engine/platform/ps2e/ps2e_draw.cpp -- ps2e_draw over Window + the render::Backend the arm supplies.
+ //
+ // The surface names no graphics API: the backend behind it is whatever ps2e_draw_backend.h's selected arm creates
+@@ -587,6 +588,15 @@ void ps2e_draw_destroy(ps2e_draw* d) {
+     delete d;
+ }
+ 
++#if defined(_WIN32)
++int ps2e_draw_refresh_rate(ps2e_draw* d) {
++    if (!d || d->headless) return 0;
++    const int index = SDL_GetWindowDisplayIndex(d->window.Handle());
++    SDL_DisplayMode mode{};
++    return index >= 0 && SDL_GetCurrentDisplayMode(index, &mode) == 0 ? mode.refresh_rate : 0;
++}
++#endif
++
+ int ps2e_draw_pump(ps2e_draw* d) {
+     if (!d) return 0;
+     int quit = 0;
+@@ -3149,6 +3159,7 @@ void Scanout(ps2e_draw* d, bool to_window) {
+         std::lock_guard<std::mutex> lock(d->presentation_mutex);
+         want = d->wanted;
+     }
++    if (want.vsync) ps2r::ps2e::SwapClock::Arm(0);
+     if (want.vsync != d->applied.vsync && d->context.IsCreated()) d->context.SetSwapInterval(want.vsync ? 1 : 0);
+     const int filter_in_use = d->applied.texture_filter;   // the frame's draws were sampled with it; begin_frame moves it
+     d->applied = want;
+diff --git a/engine/engine/platform/ps2e/ps2e_draw.h b/engine/engine/platform/ps2e/ps2e_draw.h
+index f559e3c1ee230e992e801abbcaafee72709c049d..01669d7b538f9be1c51c481ced4608f67a8e1ea9 100644
+--- a/engine/engine/platform/ps2e/ps2e_draw.h
++++ b/engine/engine/platform/ps2e/ps2e_draw.h
+@@ -61,6 +61,9 @@ void ps2e_draw_destroy(ps2e_draw* device);
+ /* Processes the window's events. Returns 1 when the user asked the window to close, else 0. The window's thread
+  * (the one that created the device) calls this; it notes the drawable size the present uses. */
+ int ps2e_draw_pump(ps2e_draw* device);
++#if defined(_WIN32)
++int ps2e_draw_refresh_rate(ps2e_draw* device);
++#endif
+ /* Threads. The GL context is current on the creating thread after ps2e_draw_create. A producer that draws from another
+  * thread (a render thread: submit + present off the game's thread) first releases it on the creating thread
+  * (bind = 0) and then binds it on the drawing thread (bind = 1); every call but ps2e_draw_pump then belongs to the
+diff --git a/engine/engine/platform/ps2e/ps2e_movie.cpp b/engine/engine/platform/ps2e/ps2e_movie.cpp
+index 0b0fb8e88ee355ded3f41c52c996351e54d041da..077a13f569fe16bfe87a51ebbab39dbfdeed0c98 100644
+--- a/engine/engine/platform/ps2e/ps2e_movie.cpp
++++ b/engine/engine/platform/ps2e/ps2e_movie.cpp
+@@ -7,6 +7,7 @@
+ #include "engine/platform/ps2e/ps2e_movie.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <deque>
+ #include <memory>
+@@ -59,6 +60,10 @@ struct ps2e_movie final : ipu::PssDemuxListener, ipu::FmvPcmSink {
+ ps2e_movie::ps2e_movie(const ps2e_movie_config& config) : demux(*this), capture(*this) {
+     if (config.max_pictures > 0) max_pictures = config.max_pictures;
+     decoder.SetPlanarOutput(config.planar != 0);
++#if defined(_WIN32)
++    const char* chroma = std::getenv("TE_MOVIE_CHROMA");
++    decoder.SetLeftChromaReconstruction(!chroma || std::strcmp(chroma, "0") != 0);
++#endif
+     capture.SelectChannel(config.audio_channel < 0 ? ipu::FmvAudioCapture::kAnyChannel : config.audio_channel);
+ }
+ 
+diff --git a/engine/engine/platform/ps2e/scene_interpolator.cpp b/engine/engine/platform/ps2e/scene_interpolator.cpp
+index 4255e9dd7650c3aabacdd5010f8eaf24cd593580..776b59a317496c88ff3ccd16b7c2ca0584485371 100644
+--- a/engine/engine/platform/ps2e/scene_interpolator.cpp
++++ b/engine/engine/platform/ps2e/scene_interpolator.cpp
+@@ -200,6 +200,8 @@ bool SceneInterpolator::InterpolateCamera(const InterpCamera& a, const InterpCam
+ }
+ 
+ void SceneInterpolator::ResetHistory() {
++    indexed_prev_ = indexed_cur_ = 0;
++    indexed_items_ = nullptr;
+     shown_.clear();
+     shown_next_.clear();
+     picture_.clear();
+@@ -310,6 +312,7 @@ bool SceneInterpolator::Interpolate(const InterpScene& prev, const InterpScene&
+     bool cut = false;
+     const bool have_camera = InterpolateCamera(prev.camera, cur.camera, fraction, options_, to_camera, camera_to_screen, &cut);
+     if (cur.cut || cut) {
++        indexed_prev_ = indexed_cur_ = 0;
+         stats_.snapped_frames++;
+         newest_all();
+         shown_.clear();   // the displacement history does not cross a cut
+@@ -325,23 +328,34 @@ bool SceneInterpolator::Interpolate(const InterpScene& prev, const InterpScene&
+         picture_ordinal_++;
+     }
+     // the previous picture's vertex runs by (id, part); its rigid instances by id (one per translation)
+-    prev_by_key_.clear();
+-    prev_rigid_.clear();
+-    prev_family_.clear();
+-    prev_draws_.clear();
+-    for (size_t i = 0; i < prev.count; ++i) {
+-        const InterpItem& it = prev.items[i];
+-        if (it.tag.id == 0 || it.tag.kind == InterpKind::Newest) continue;
+-        if (it.tag.kind == InterpKind::Vertices) prev_by_key_.emplace(Key(it.tag), i);
+-        else if (it.transform) {
+-            auto& list = prev_rigid_[it.tag.id];
+-            const uint64_t key = InstanceKey(it.tag, it.transform->world);
+-            prev_draws_[key].push_back(i);
+-            bool seen = false;
+-            for (const PrevInstance& p : list) seen = seen || p.key == key;
+-            if (!seen) {
+-                list.push_back(PrevInstance{i, key, {double(it.transform->world[12]), double(it.transform->world[13]), double(it.transform->world[14])}});
+-                if (it.tag.part != 0) prev_family_[it.tag.part].emplace_back(it.tag.id, list.size() - 1);
++    if (prev.ordinal && cur.ordinal && prev.ordinal == indexed_prev_ && cur.ordinal == indexed_cur_
++        && prev.items == indexed_items_ && prev.count == indexed_count_) {
++        // Matching is one-to-one per output, not per source frame.
++        for (auto& group : prev_rigid_)
++            for (auto& instance : group.second) instance.taken = false;
++    } else {
++        indexed_prev_ = prev.ordinal;
++        indexed_cur_ = cur.ordinal;
++        indexed_items_ = prev.items;
++        indexed_count_ = prev.count;
++        prev_by_key_.clear();
++        prev_rigid_.clear();
++        prev_family_.clear();
++        prev_draws_.clear();
++        for (size_t i = 0; i < prev.count; ++i) {
++            const InterpItem& it = prev.items[i];
++            if (it.tag.id == 0 || it.tag.kind == InterpKind::Newest) continue;
++            if (it.tag.kind == InterpKind::Vertices) prev_by_key_.emplace(Key(it.tag), i);
++            else if (it.transform) {
++                auto& list = prev_rigid_[it.tag.id];
++                const uint64_t key = InstanceKey(it.tag, it.transform->world);
++                prev_draws_[key].push_back(i);
++                bool seen = false;
++                for (const PrevInstance& p : list) seen = seen || p.key == key;
++                if (!seen) {
++                    list.push_back(PrevInstance{i, key, {double(it.transform->world[12]), double(it.transform->world[13]), double(it.transform->world[14])}});
++                    if (it.tag.part != 0) prev_family_[it.tag.part].emplace_back(it.tag.id, list.size() - 1);
++                }
+             }
+         }
+     }
+@@ -357,6 +371,7 @@ bool SceneInterpolator::Interpolate(const InterpScene& prev, const InterpScene&
+     struct Object { bool ok = false; std::array<double, 16> k; uint64_t prev_key = 0; size_t prev_item = 0; bool have_prev = false; double rot_rad = 0;
+                     std::array<double, 16> mf{}; bool covered = false; };
+     std::unordered_map<uint64_t, Object> objects;
++    objects.reserve(prev_rigid_.size());
+     for (size_t i = 0; i < cur.count; ++i) {
+         const InterpItem& it = cur.items[i];
+         InterpOutput o{it.state, it.verts, it.count, it.copy_frame, it.particles};
+diff --git a/engine/engine/platform/ps2e/scene_interpolator.h b/engine/engine/platform/ps2e/scene_interpolator.h
+index d982fc1fbe2abe806428a309e58bfe87e7c690b1..3ec1ed545a6c828da369b4fd43084a6caf15cd55 100644
+--- a/engine/engine/platform/ps2e/scene_interpolator.h
++++ b/engine/engine/platform/ps2e/scene_interpolator.h
+@@ -173,6 +173,11 @@ private:
+ 
+     Options options_;
+     InterpStats stats_;
++    // A retained pair can supply several interpolated samples. Only indexed
++    // scenes have stable, nonzero ordinals. Never key a cache by pointer alone.
++    uint64_t indexed_prev_ = 0, indexed_cur_ = 0;
++    const InterpItem* indexed_items_ = nullptr;
++    size_t indexed_count_ = 0;
+     std::vector<ps2e_draw_vertex> scratch_;
+     std::unordered_map<uint64_t, size_t> prev_by_key_;    // (id, part) -> index into prev's items (vertex runs)
+     struct PrevInstance { size_t item; uint64_t key; double t[3]; bool taken = false; };   // taken: matched this frame (1:1)
+diff --git a/engine/engine/platform/ps2e/swap_clock.h b/engine/engine/platform/ps2e/swap_clock.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f7a9b118b7e6e7410ed11ca4bbf70a15457bf26
+--- /dev/null
++++ b/engine/engine/platform/ps2e/swap_clock.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include <cstdint>
++#include "engine/platform/host/platform.h"
++#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
++#include <immintrin.h>
++#endif
++
++namespace ps2r::ps2e {
++// The renderer may finish early. Give the *swap* a deadline, after all scene
++// submission and scanout work. Each pending deadline belongs to one GL thread.
++struct SwapClock {
++    static inline thread_local int64_t deadline_ns = 0;
++    static inline thread_local int64_t slept_ns = 0;
++    static inline void Arm(int64_t target) {
++        deadline_ns = target;
++        slept_ns = 0;
++    }
++    static inline void Wait() {
++        const int64_t target = deadline_ns;
++        deadline_ns = 0;
++        if (!target) return;
++        const int64_t start = static_cast<int64_t>(ps2r::host::MonotonicNowNs());
++        if (target <= start || target - start > 20000000) return;
++        int64_t now = start;
++        while (now < target) {
++            const int64_t left = target - now;
++#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
++            if (left > 1050000)
++                ps2r::host::SleepForNs(static_cast<uint64_t>(left - 1000000));
++            else
++                _mm_pause();
++#else
++            ps2r::host::SleepForNs(static_cast<uint64_t>(left));
++#endif
++            now = static_cast<int64_t>(ps2r::host::MonotonicNowNs());
++        }
++        slept_ns = now - start;
++    }
++};
++} // namespace ps2r::ps2e
 diff --git a/engine/engine/platform/sdl/window.cpp b/engine/engine/platform/sdl/window.cpp
-index 5ba91dcb48df03dd8184afae28c147a9741aac6a..321beead12c58db97c3296f61ce5dbfc26e1e06a 100644
+index 5ba91dcb48df03dd8184afae28c147a9741aac6a..ab2f22259d2bb723052ffe50ea66685a3ec636cc 100644
 --- a/engine/engine/platform/sdl/window.cpp
 +++ b/engine/engine/platform/sdl/window.cpp
-@@ -1,7 +1,13 @@
+@@ -1,13 +1,20 @@
  // platform/sdl/window.cpp -- Window implementation.
  #include "engine/platform/sdl/window.h"
  
@@ -244,7 +733,14 @@ index 5ba91dcb48df03dd8184afae28c147a9741aac6a..321beead12c58db97c3296f61ce5dbfc
  
  #include <algorithm>
  #include <cstdio>
-@@ -110,6 +116,21 @@ bool Window::Create(bool headless, int w, int h, const char* title) {
+ 
+ #include "engine/platform/host/platform.h"
+ #include "engine/platform/sdl/gl_context.h"
++#include "engine/platform/ps2e/swap_clock.h"
+ #if PS2R_HOST_VITA
+ #include PS2R_GL_HEADER
+ #endif
+@@ -110,6 +117,21 @@ bool Window::Create(bool headless, int w, int h, const char* title) {
          std::fprintf(stderr, "[sdl] SDL_CreateWindow failed: %s\n", SDL_GetError());
          return false;
      }
@@ -266,6 +762,205 @@ index 5ba91dcb48df03dd8184afae28c147a9741aac6a..321beead12c58db97c3296f61ce5dbfc
  #if !PS2R_HOST_VITA
      if (!headless) {
          // the real frame measured: the client refitted to it, the whole window centred on the usable area
+@@ -155,7 +177,10 @@ void Window::Swap() {
+ #if PS2R_HOST_VITA
+     vglSwapBuffers(GL_FALSE);
+ #else
+-    if (window_) SDL_GL_SwapWindow(window_);
++    if (window_) {
++        ps2r::ps2e::SwapClock::Wait();
++        SDL_GL_SwapWindow(window_);
++    }
+ #endif
+ }
+ 
+diff --git a/engine/engine/render/backends/gl/gl_device.cpp b/engine/engine/render/backends/gl/gl_device.cpp
+index cbe0bd9c4437ed1c0ac81816b330713dc2935bcd..b6b887f1c3e04cdb1db727c78f8e54b5101903fa 100644
+--- a/engine/engine/render/backends/gl/gl_device.cpp
++++ b/engine/engine/render/backends/gl/gl_device.cpp
+@@ -119,6 +119,9 @@ bool GlDevice::Init(std::function<void()> swap) {
+     };
+     sampler(present_nearest_,GL_NEAREST);
+     sampler(present_linear_,GL_LINEAR);
++#if !PS2R_HOST_VITA
++    sharp_scale_reported_ = false;
++#endif
+ 
+     // NDC fullscreen triangle for the stencil-masked constant quads.
+     static const float kTri[6] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+@@ -2092,7 +2095,18 @@ void GlDevice::Present(const ScanoutDesc& desc) {
+         const int vw = desc.dst.w > 0 ? desc.dst.w : window_w_;
+         const int vh = desc.dst.h > 0 ? desc.dst.h : window_h_;
+         state_.Viewport(desc.dst.x, desc.dst.y, vw, vh);
+-        state_.UseProgram(desc.dither16 ? shaders_.ScanoutDitherProgram() : shaders_.ScanoutProgram());
++        uint32_t program = desc.dither16 ? shaders_.ScanoutDitherProgram() : shaders_.ScanoutProgram();
++#if !PS2R_HOST_VITA
++        // Only the complete frame rendered with ps2e_draw's depth/stencil attachment.
++        // Exclude cropped images, plain texture uploads and any shrink on either axis.
++        // An armed window capture uses this same final pass, before the optional swap.
++        const bool sharp = shaders_.ScanoutSharpProgram() && present_linear_ && !desc.dither16 &&
++            desc.filter == PresentationFilter::Linear && s->attached_depth_rbo &&
++            source.w == int(s->desc.width) && source.h == int(s->desc.height) &&
++            vw >= source.w && vh >= source.h && (vw > source.w || vh > source.h);
++        if (sharp) program = shaders_.ScanoutSharpProgram();
++#endif
++        state_.UseProgram(program);
+         state_.ActiveTexture(GL_TEXTURE0);
+         state_.BindTex2D(s->tex);
+         const uint32_t sampler = desc.filter == PresentationFilter::Linear ? present_linear_ :
+@@ -2107,6 +2121,22 @@ void GlDevice::Present(const ScanoutDesc& desc) {
+                 dimx[i] = cell >= 4 ? cell - 8 : cell;   // 3-bit two's complement
+             }
+             glUniform1iv(shaders_.ScanoutDitherMatrixLocation(), 16, dimx);
++#if !PS2R_HOST_VITA
++        } else if (sharp) {
++            // Affine screen quad: the exact scale is constant across the viewport.
++            // The phase derivative is in [1-k, 1+k/2], bounded by the magnification.
++            const auto strength = [](int dst, int src) {
++                return 0.70f * std::min(1.0f, float(dst - src) / float(src));
++            };
++            const float kx = strength(vw, source.w), ky = strength(vh, source.h);
++            glUniform1i(shaders_.ScanoutSharpTextureLocation(), 0);
++            glUniform4f(shaders_.ScanoutSharpPhaseLocation(), float(source.w), float(source.h),
++                        kx / float(source.w), ky / float(source.h));
++            if (!sharp_scale_reported_) {
++                std::fprintf(stderr, "[gl] sharp scale: %dx%d -> %dx%d (%.3f, %.3f)\n", source.w, source.h, vw, vh, kx, ky);
++                sharp_scale_reported_ = true;
++            }
++#endif
+         } else {
+             glUniform1i(shaders_.ScanoutTextureLocation(), 0);
+         }
+diff --git a/engine/engine/render/backends/gl/gl_device.h b/engine/engine/render/backends/gl/gl_device.h
+index 157b93e992d2496c1695cac18a890c4cb2f29c2d..05969a25b9b7665e0b715ef35151bab2ab10720a 100644
+--- a/engine/engine/render/backends/gl/gl_device.h
++++ b/engine/engine/render/backends/gl/gl_device.h
+@@ -273,6 +273,9 @@ private:
+ #endif
+     uint32_t present_nearest_ = 0; // window-only sampler objects; never alter shared textures
+     uint32_t present_linear_ = 0;
++#if !PS2R_HOST_VITA
++    bool sharp_scale_reported_ = false;
++#endif
+     uint32_t const_vao_ = 0;       // NDC fullscreen triangle for the stencil-masked quads
+     uint32_t const_vbo_ = 0;
+     uint32_t sten_fbo_ = 0;        // stencil-only framebuffer
+diff --git a/engine/engine/render/backends/gl/gl_shader_library.cpp b/engine/engine/render/backends/gl/gl_shader_library.cpp
+index aaaf60483845808acccbea4cda679ab57cce7666..bbb05b548acb4c739b67e34000729a7b330db211 100644
+--- a/engine/engine/render/backends/gl/gl_shader_library.cpp
++++ b/engine/engine/render/backends/gl/gl_shader_library.cpp
+@@ -3572,6 +3572,22 @@ bool GlShaderLibrary::Build(GlUniformCache& uniforms) {
+     std::fflush(stderr);
+ #endif
+     scanout_tex_loc_ = glGetUniformLocation(scanout_program_, "u_texture");
++#if !PS2R_HOST_VITA
++    const char* sharp_scale = std::getenv("TE_SHARP_SCALE");
++    if (!sharp_scale || std::strcmp(sharp_scale, "0") != 0) {
++        scanout_sharp_program_ = BuildProgram(ScanoutVertexSource(), GlShaderSources::ScanoutSharpFragment(), "sharp scanout");
++        if (scanout_sharp_program_) {
++            scanout_sharp_tex_loc_ = glGetUniformLocation(scanout_sharp_program_, "u_texture");
++            scanout_sharp_phase_loc_ = glGetUniformLocation(scanout_sharp_program_, "u_phase");
++            if (scanout_sharp_tex_loc_ < 0 || scanout_sharp_phase_loc_ < 0) {
++                glDeleteProgram(scanout_sharp_program_);
++                scanout_sharp_program_ = 0;
++            }
++        }
++        if (!scanout_sharp_program_)
++            std::fprintf(stderr, "[gl] sharp scanout unavailable, keeping linear presentation\n");
++    }
++#endif
+     scanout_dither_program_ = BuildProgram(ScanoutVertexSource(), ScanoutDitherFragmentSource(), "scanout dither");
+     if (!scanout_dither_program_) return false;
+ #if PS2R_HOST_VITA
+@@ -3715,6 +3731,10 @@ bool GlShaderLibrary::BuildStencilPrograms() {
+ void GlShaderLibrary::Destroy() {
+     if (ps2_program_) { glDeleteProgram(ps2_program_); ps2_program_ = 0; }
+     if (scanout_program_) { glDeleteProgram(scanout_program_); scanout_program_ = 0; }
++#if !PS2R_HOST_VITA
++    if (scanout_sharp_program_) { glDeleteProgram(scanout_sharp_program_); scanout_sharp_program_ = 0; }
++    scanout_sharp_tex_loc_ = scanout_sharp_phase_loc_ = -1;
++#endif
+     if (scanout_dither_program_) { glDeleteProgram(scanout_dither_program_); scanout_dither_program_ = 0; }
+     if (strip_program_) { glDeleteProgram(strip_program_); strip_program_ = 0; }
+     if (invert_program_) { glDeleteProgram(invert_program_); invert_program_ = 0; }
+diff --git a/engine/engine/render/backends/gl/gl_shader_library.h b/engine/engine/render/backends/gl/gl_shader_library.h
+index 3511dfc33cab56544083364f20839f1a2ffff9cf..e1a17d60fe9915f4261472735fb846ce5634889d 100644
+--- a/engine/engine/render/backends/gl/gl_shader_library.h
++++ b/engine/engine/render/backends/gl/gl_shader_library.h
+@@ -74,6 +74,11 @@ public:
+     uint32_t Ps2Program() const { return ps2_program_; }
+     uint32_t ScanoutProgram() const { return scanout_program_; }
+     int ScanoutTextureLocation() const { return scanout_tex_loc_; }
++#if !PS2R_HOST_VITA
++    uint32_t ScanoutSharpProgram() const { return scanout_sharp_program_; }
++    int ScanoutSharpTextureLocation() const { return scanout_sharp_tex_loc_; }
++    int ScanoutSharpPhaseLocation() const { return scanout_sharp_phase_loc_; }
++#endif
+     // The CT16 dithered scanout (ScanoutDesc::dither16): u_texture, u_source_size (the source's texel size), u_dimx[16]
+     uint32_t ScanoutDitherProgram() const { return scanout_dither_program_; }
+     int ScanoutDitherTextureLocation() const { return scanout_dither_tex_loc_; }
+@@ -247,6 +252,10 @@ private:
+ 
+     uint32_t ps2_program_ = 0;
+     uint32_t scanout_program_ = 0;
++#if !PS2R_HOST_VITA
++    uint32_t scanout_sharp_program_ = 0;
++    int scanout_sharp_tex_loc_ = -1, scanout_sharp_phase_loc_ = -1;
++#endif
+     uint32_t scanout_dither_program_ = 0;
+     uint32_t strip_program_ = 0;
+     uint32_t invert_program_ = 0;
+diff --git a/engine/engine/render/backends/gl/gl_shader_sources.cpp b/engine/engine/render/backends/gl/gl_shader_sources.cpp
+index b4c9a546f0e7f373c56891c3c8bb8d7de8830848..b3bfe6a6caaef4e51cb08e7e173cad3df8e6b20f 100644
+--- a/engine/engine/render/backends/gl/gl_shader_sources.cpp
++++ b/engine/engine/render/backends/gl/gl_shader_sources.cpp
+@@ -1133,6 +1133,25 @@ void main() {
+ }
+ )GLSL";
+ 
++// Optional desktop scanout. Shift only the interpolation phase between adjacent texel
++// centres. The ordinary scanout is also used for additive passes inside the renderer.
++const char* const kScanoutSharpFragSrc = R"GLSL(
++#version 410 core
++
++in vec2 v_texcoord;
++uniform sampler2D u_texture;
++uniform vec4 u_phase; // xy = source size, zw = strength / size, per axis
++out vec4 frag_color;
++
++void main() {
++    vec2 t = fract(v_texcoord * u_phase.xy - 0.5);
++    // smoothstep(0, 1, t) - t, zero at centres and at the midpoint.
++    vec2 adjust = t * (1.0 - t) * (2.0 * t - 1.0);
++    vec2 uv = v_texcoord + adjust * u_phase.zw;
++    frag_color = vec4(texture(u_texture, uv).rgb, 1.0);
++}
++)GLSL";
++
+ // The CT16 scanout (a title's retail present: the frame drawn in 24-bit colour, then copied into the 16-bit buffer the
+ // CRTC shows with the GS's dithering -- DTHE + the DIMX matrix; TwinsanityEvolved's "retail look" present option). The
+ // source is sampled as the plain scanout does; the frame pixel the sample lies in picks the DIMX cell (the dither ran on
+@@ -1681,6 +1700,7 @@ const char* GlShaderSources::Ps2Vertex() { return kPs2VertSrc; }
+ const char* GlShaderSources::Ps2Fragment() { return kPs2FragSrc; }
+ const char* GlShaderSources::ScanoutVertex() { return kScanoutVertSrc; }
+ const char* GlShaderSources::ScanoutFragment() { return kScanoutFragSrc; }
++const char* GlShaderSources::ScanoutSharpFragment() { return kScanoutSharpFragSrc; }
+ const char* GlShaderSources::ScanoutDitherFragment() { return kScanoutDitherFragSrc; }
+ const char* GlShaderSources::StencilClearFragment() { return kStencilClearFragSrc; }
+ const char* GlShaderSources::StencilStripFragment() { return kStencilStripFragSrc; }
+diff --git a/engine/engine/render/backends/gl/gl_shader_sources.h b/engine/engine/render/backends/gl/gl_shader_sources.h
+index 511c22d87a471f47f1407ac9969b2f8f9c4c1578..7c08b311bb7871a56e32935d441247a5815bc887 100644
+--- a/engine/engine/render/backends/gl/gl_shader_sources.h
++++ b/engine/engine/render/backends/gl/gl_shader_sources.h
+@@ -15,6 +15,8 @@ public:
+     static const char* Ps2Fragment();
+     static const char* ScanoutVertex();
+     static const char* ScanoutFragment();
++    // Desktop only, for magnified linear presentation of the final frame.
++    static const char* ScanoutSharpFragment();
+     // The CT16 dithered scanout (the vertex is the plain scanout's)
+     static const char* ScanoutDitherFragment();
+     static const char* StencilClearFragment();
 diff --git a/game/include/platform/graphics.h b/game/include/platform/graphics.h
 index a03faf1ca18535c89137b784bf412cf3f4a7db8c..0735e72363edb8aaf6b5b70749f72bdc7105c64d 100644
 --- a/game/include/platform/graphics.h
@@ -419,6 +1114,117 @@ index 25700b9a5fe66b0ca0ff6bec83d6e1b942bba538..f3816f003d4a7e10509c3622a11405d6
          positioner.distance.input = -axes[AxisZoom];
      }
      else
+diff --git a/game/src/game/gamecontroller.cpp b/game/src/game/gamecontroller.cpp
+index e46bc409c09c5c58524f096c7b1470afbcea86f4..f235a24487653fce902313f67871fda10a750cb2 100644
+--- a/game/src/game/gamecontroller.cpp
++++ b/game/src/game/gamecontroller.cpp
+@@ -473,18 +473,39 @@ u32 GameController::Starting(TimeClock*)
+     return NoState;
+ }
+ 
++namespace
++{
++// The US text selector reads both original files on the same disc schedule in
++// either language. Keep the replacement lines out of the gameplay allocator.
++// Switching at a pause must also be reversible without leaking the old files.
++struct MenuTextBank
++{
++    const char** original;
++    u32 originalCount;
++    const char* lines[256];
++    char bytes[8192];
++};
++MenuTextBank g_MenuText[TextFiles];
++}
++
+ void GameController::LoadTexts()
+ {
+     // TwinsanityEvolved: the two text files come from the TEXT slot (the platform's LanguageTextBank: the same slot as
+     // g_CurrentLanguage on a retail disc); everything else of the language keeps the retail index
+     u32 language = g_CurrentTextLanguage;
+     const char* name = g_LanguageNames[language];
++    const bool bilingual = language == 0 && Platform::System::TextLanguageCount() == 2 &&
++                           Platform::System::SpeechLanguageCount() == 1;
+     for (u32 file = 0; file < TextFiles; file++)
+     {
+         // TwinsanityEvolved: a language the disc does not carry (a language mod) gives its own text file, read the way
+         // the archive's is (in memory that stays, terminated)
+         u32 modSize = Platform::System::LanguageTextSize(file);
+-        if (modSize != 0)
++        MenuTextBank& bank = g_MenuText[file];
++        const bool cached = bilingual && modSize < sizeof(bank.bytes);
++        const char**& active = g_LanguageTexts[file][language];
++        const bool loaded = cached && bank.original != nullptr && (active == bank.original || active == bank.lines);
++        if (modSize != 0 && !cached)
+         {
+             texts[file] = MemoryStream::ConstructAllocated(static_cast<MemoryStream*>(MemoryAllocate(sizeof(MemoryStream))),
+                                                            modSize + 1, 0, MemoryStream::FileAlignment);
+@@ -494,16 +515,55 @@ void GameController::LoadTexts()
+             continue;
+         }
+ 
+-        String path;
+-        StringConstruct(&path, g_LanguageFolder);
+-        StringAppend(&path, TextFolders[file]);
+-        StringAppend(&path, "\\");
+-        StringAppend(&path, name);
+-        StringAppend(&path, TextExtension);
+-        texts[file] = MemoryStream::ConstructFromFile(static_cast<MemoryStream*>(MemoryAllocate(sizeof(MemoryStream))), path.string,
+-                                                      true);
+-        ReadTextFile(file, language, reinterpret_cast<char*>(texts[file]->begin));
+-        StringDestroy(&path);
++        if (!loaded)
++        {
++            String path;
++            StringConstruct(&path, g_LanguageFolder);
++            StringAppend(&path, TextFolders[file]);
++            StringAppend(&path, "\\");
++            StringAppend(&path, name);
++            StringAppend(&path, TextExtension);
++            texts[file] = MemoryStream::ConstructFromFile(static_cast<MemoryStream*>(MemoryAllocate(sizeof(MemoryStream))), path.string,
++                                                          true);
++            ReadTextFile(file, language, reinterpret_cast<char*>(texts[file]->begin));
++            StringDestroy(&path);
++            if (cached)
++            {
++                bank.original = active;
++                bank.originalCount = g_TextLineCounts[file];
++            }
++        }
++
++        if (cached)
++        {
++            active = bank.original;
++            g_TextLineCounts[file] = bank.originalCount;
++            if (modSize == 0) continue;
++            Platform::System::LanguageText(file, bank.bytes, modSize);
++            bank.bytes[modSize] = 0;
++            u32 count = 0;
++            bool start = true;
++            for (u32 i = 0; i < modSize; ++i)
++            {
++                char& c = bank.bytes[i];
++                if (c == '\n' || c == '\r' || c == 0)
++                {
++                    c = 0;
++                    start = true;
++                }
++                else if (start)
++                {
++                    if (count == 256) { count = 0; break; }
++                    bank.lines[count++] = &c;
++                    start = false;
++                }
++            }
++            if (count == (file == CodeTexts ? 205u : 100u))
++            {
++                active = bank.lines;
++                g_TextLineCounts[file] = count;
++            }
++        }
+     }
+ 
+     UseLanguageTexts();
 diff --git a/game/src/game/movie.cpp b/game/src/game/movie.cpp
 index 2f255f3105c49ba31bf1e043f55ebc1f4b1e8c67..f598631c7fa11e46d2329c1bc791eed631b10009 100644
 --- a/game/src/game/movie.cpp
@@ -459,10 +1265,24 @@ index 2f255f3105c49ba31bf1e043f55ebc1f4b1e8c67..f598631c7fa11e46d2329c1bc791eed6
  }
  
 diff --git a/game/src/game/olegpages.cpp b/game/src/game/olegpages.cpp
-index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..12c4b58348ddf7c45441990d221ab6a4312f6c36 100644
+index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..fe527cd42c791b4c2fce40873dd0c2dd883a9a1b 100644
 --- a/game/src/game/olegpages.cpp
 +++ b/game/src/game/olegpages.cpp
-@@ -830,7 +830,7 @@ static void SyncDisplaySettingRows(MenuPage* page, u32 player)
+@@ -116,6 +116,13 @@ u32 g_SpeechLanguageWordOf[LanguagesMax];
+ constexpr u32 DisplaySettingFirstItem = 0x20;
+ constexpr u32 DisplaySettingLabelSize = 32;
+ constexpr u32 DisplaySettingsMax = 8;
++// Keep the original six allocations for the frame-rate row. Extra UI choices
++// must not move gameplay objects: collision iteration can depend on address.
++constexpr u32 FrameRateSetting = 4;
++constexpr u32 BaseRateChoices = 6;
++constexpr u32 ExtendedRateChoices = 9;
++char g_ExtraRateLabels[ExtendedRateChoices - BaseRateChoices][DisplaySettingLabelSize];
++const char* g_RateLabels[ExtendedRateChoices];
+ // TwinsanityEvolved: the Options menu's MODS page -- its link on the options page, one toggle row per mod (off / on) and,
+ // for a mod with a page of its own, a link row shown while the mod is on; a mod WITHOUT a switch (always available) has one row
+ // that opens its page at once and turns it on; a mod's page holds one action row per platform row. IDs none of the pages use
+@@ -830,7 +837,7 @@ static void SyncDisplaySettingRows(MenuPage* page, u32 player)
  
  void GraphicsOptionsPage::Entered(u32 player, u32)
  {
@@ -471,7 +1291,7 @@ index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..12c4b58348ddf7c45441990d221ab6a4
      // TwinsanityEvolved: the platform rows show the platform's choices
      SyncDisplaySettingRows(this, player);
  }
-@@ -839,7 +839,18 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
+@@ -839,7 +846,18 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
  {
      u8 widescreen;
      Find(WidescreenItem)->GetFlag(player, &widescreen);
@@ -491,7 +1311,7 @@ index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..12c4b58348ddf7c45441990d221ab6a4
      // TwinsanityEvolved: a stepped platform row is applied at once (the platform keeps it)
      u32 settings = Platform::Graphics::DisplaySettingCount();
      for (u32 setting = 0; setting < settings && setting < DisplaySettingsMax; setting++)
-@@ -859,6 +870,10 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
+@@ -859,6 +877,10 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
              SyncDisplaySettingRows(this, player);
          }
      }
@@ -502,6 +1322,69 @@ index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..12c4b58348ddf7c45441990d221ab6a4
  }
  
  SoundOptionsPage* SoundOptionsPage::Construct(SoundOptionsPage* page, MenuPage* parent)
+@@ -1186,7 +1208,21 @@ OptionsPage* OptionsPage::Construct(OptionsPage* page, MenuPage* parent)
+     }
+ 
+     g_SpeechLanguageRowMade = false;
+-    if (all > 1 && texts > 0)
++    if (texts == 2 && speeches == 1 && all == texts)
++    {
++        // NTSC-U has one voice. Use the spare static row for its text selector
++        // so installing a translation leaves the original game heap untouched.
++        const s32 selected = LanguageShown(Platform::System::TextLanguageSelected(), texts);
++        ChoiceItem* language = ChoiceItem::Construct(&g_SpeechLanguageRow, LanguageText, LanguageItem, 0, 1, 0, MenuPlayers);
++        for (u32 i = 0; i < texts; ++i) g_SpeechLanguageWords[i] = words[i];
++        language->strings = g_SpeechLanguageWords;
++        language->usesStrings = 1;
++        language->choices = texts;
++        language->SetRange(0, static_cast<s32>(texts) - 1, 1, selected);
++        game.Add(language);
++        RefreshLanguageRowTitles(&game);
++    }
++    else if (all > 1 && texts > 0)
+     {
+         u32 selected = Platform::System::TextLanguageSelected();
+         ChoiceItem* language = ChoiceItem::Construct(Allocate<ChoiceItem>(), LanguageText, LanguageItem, all, 1,
+@@ -1253,20 +1289,34 @@ OptionsPage* OptionsPage::Construct(OptionsPage* page, MenuPage* parent)
+             continue;
+         }
+ 
+-        ChoiceItem* row = ChoiceItem::Construct(Allocate<ChoiceItem>(), 0, DisplaySettingFirstItem + setting, choices, 1,
+-                                                static_cast<s32>(Platform::Graphics::DisplaySettingValue(setting)), MenuPlayers);
++        const bool extended = setting == FrameRateSetting && choices == ExtendedRateChoices;
++        const u32 base = extended ? BaseRateChoices : choices;
++        const s32 value = static_cast<s32>(Platform::Graphics::DisplaySettingValue(setting));
++        ChoiceItem* row = ChoiceItem::Construct(Allocate<ChoiceItem>(), 0, DisplaySettingFirstItem + setting, base, 1, value, MenuPlayers);
+         auto* label = static_cast<char*>(MemoryAllocate2(DisplaySettingLabelSize));
+         Platform::Graphics::DisplaySettingLabel(setting, label, DisplaySettingLabelSize);
+         row->text = label;
+-        auto** labels = static_cast<const char**>(MemoryAllocate2(choices * sizeof(const char*)));
+-        for (u32 choice = 0; choice < choices; choice++)
++        auto** labels = static_cast<const char**>(MemoryAllocate2(base * sizeof(const char*)));
++        for (u32 choice = 0; choice < base; choice++)
+         {
+             auto* name = static_cast<char*>(MemoryAllocate2(DisplaySettingLabelSize));
+             Platform::Graphics::DisplaySettingChoiceLabel(setting, choice, name, DisplaySettingLabelSize);
+             labels[choice] = name;
+         }
+ 
+-        row->strings = labels;
++        if (extended)
++        {
++            for (u32 i = 0; i < base; ++i) g_RateLabels[i] = labels[i];
++            for (u32 i = base; i < choices; ++i)
++            {
++                char* name = g_ExtraRateLabels[i - base];
++                Platform::Graphics::DisplaySettingChoiceLabel(setting, i, name, DisplaySettingLabelSize);
++                g_RateLabels[i] = name;
++            }
++            row->choices = choices;
++            row->SetRange(0, static_cast<s32>(choices) - 1, 1, value);
++        }
++        row->strings = extended ? g_RateLabels : labels;
+         row->usesStrings = 1;
+         graphics.Add(row);
+     }
 diff --git a/game/src/game/particles2d.cpp b/game/src/game/particles2d.cpp
 index 3095c5cda2def0cb80c4bb8c15e84b167dd8d449..9221d2f712cf2da74b4209e4f0c174b44dd3f5f0 100644
 --- a/game/src/game/particles2d.cpp
@@ -680,11 +1563,118 @@ index 55988de5056fd4a2bdf0a278cdd66783fd0f6ab6..d866c8e63ec152249279ef00aced2403
      }
      if (result == 0) return 0;
      if (result == -3) {
+diff --git a/platform/nativeee/host/desktop_cadence.h b/platform/nativeee/host/desktop_cadence.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1da598b9fddbfc9d801a43f9da624d3f4a40fab4
+--- /dev/null
++++ b/platform/nativeee/host/desktop_cadence.h
+@@ -0,0 +1,73 @@
++#pragma once
++
++#include <algorithm>
++#include <cstdint>
++#include "engine/platform/ps2e/present_pacer.h"
++
++namespace te::gfx {
++// Only the presentation rate changes. The game and the sound mixer always keep
++// the region's clock. Select a lower rate only after sustained pressure, then
++// require a long stretch of genuine headroom before trying a higher one again.
++class DesktopCadence {
++    using Pacer = ps2r::ps2e::PresentPacer;
++    using Rate = Pacer::Rate;
++    Rate chosen_ = Rate::Rate120;
++    Rate ceiling_ = Rate::Rate120;
++    static Rate top(int cap) {
++        if (cap >= 180) return Rate::Rate180;
++        if (cap >= 144) return Rate::Rate144;
++        if (cap >= 120) return Rate::Rate120;
++        return cap == 90 ? Rate::Rate90 : Rate::Rate60;
++    }
++    unsigned frames_ = 0, slow_ = 0, light_ = 0, good_ = 0, bad_ = 0;
++    int64_t last_ = 0;
++    bool enabled_ = false;
++    int cap_ = 0;
++
++public:
++    Rate Resolve(Rate request, int refresh, bool interpolate, unsigned cpus = 0) {
++        if (request != Rate::Auto) {
++            enabled_ = false;
++            return request;
++        }
++        // 120 divides 240 evenly. At 180 and 144 Hz target one frame per refresh.
++        // Limit concurrency on smaller machines before they miss their first frames.
++        int cap = refresh <= 0 || refresh >= 235 ? 120 : refresh >= 178 ? 180 :
++                  refresh >= 142 ? 144 : refresh >= 118 ? 120 : refresh >= 88 ? 90 : 60;
++        if (!interpolate || (cpus && cpus <= 2)) cap = 60;
++        else if (cpus && cpus <= 4) cap = std::min(cap, 120);
++        if (!enabled_ || cap != cap_) {
++            enabled_ = true;
++            cap_ = cap;
++            chosen_ = ceiling_ = top(cap);
++            frames_ = slow_ = light_ = good_ = bad_ = 0;
++            last_ = 0;
++        }
++        return chosen_;
++    }
++
++    void Presented(int64_t end, int64_t work) {
++        if (!enabled_) return;
++        const int64_t gap = last_ ? end - last_ : 0;
++        last_ = end;
++        if (gap <= 0 || gap > 100000000) return; // first frame or an interrupted presentation
++        const auto hz = Pacer::Hz(chosen_);
++        const int64_t budget = 1000000000LL / hz;
++        if (gap > budget * 5/4 || work > budget * 93/100) ++slow_;
++        const int64_t upgrade_work = hz == 60 ? 3700000 : hz == 90 ? 5300000 :
++                                     cap_ == 180 ? 3500000 : 4600000;
++        if (work < upgrade_work && gap < budget * 6/5) ++light_;
++        if (++frames_ < hz) return;
++        bad_ = slow_ * 10 >= frames_ ? bad_ + 1 : 0;
++        good_ = light_ * 10 >= frames_ * 9 ? good_ + 1 : 0;
++        if (bad_ >= 2 && hz > 60) {
++            chosen_ = hz > 120 ? Rate::Rate120 : hz == 120 ? Rate::Rate90 : Rate::Rate60;
++            good_ = bad_ = 0;
++        } else if (good_ >= 15 && chosen_ != ceiling_) {
++            chosen_ = hz == 60 ? Rate::Rate90 : hz == 90 ? Rate::Rate120 : ceiling_;
++            good_ = bad_ = 0;
++        }
++        frames_ = slow_ = light_ = 0;
++    }
++};
++} // namespace te::gfx
 diff --git a/platform/nativeee/host/display.cpp b/platform/nativeee/host/display.cpp
-index 3a6597542607dac6ed349c6754323d1ed7ded912..f42843a7f25aa4f885d00f4fcaaaa27ef5f10481 100644
+index 3a6597542607dac6ed349c6754323d1ed7ded912..8a155d2214505557d52c8439224b828ff2e8c0d9 100644
 --- a/platform/nativeee/host/display.cpp
 +++ b/platform/nativeee/host/display.cpp
-@@ -387,6 +387,12 @@ void ps2e_graphics_set_display_setting(ps2e_s32 setting, ps2e_s32 choice) {
+@@ -101,7 +101,7 @@ void Configure(const Settings& settings) {
+     g_settings.fullscreen = std::clamp(g_settings.fullscreen, 0, 2);
+     g_settings.offset_x = std::clamp(g_settings.offset_x, -256, 256);
+     g_settings.offset_y = std::clamp(g_settings.offset_y, -256, 256);
+-    g_settings.frame_rate = std::clamp(g_settings.frame_rate, 0, 5);
++    g_settings.frame_rate = std::clamp(g_settings.frame_rate, 0, 8);
+     g_settings.tick_lock = std::clamp(g_settings.tick_lock, 0, 2);
+ #if defined(__vita__)
+     // the Vita's FRAME RATE row is the tick lock (te_tick_lock.h): the presenter shows every picture (60) and the lock
+@@ -194,7 +194,7 @@ uint32_t Choices(uint32_t row) {
+ #if defined(__vita__)
+     case RowFrameRate: return 3;   // auto (60/30), 60, 30: the tick lock (te_tick_lock.h)
+ #else
+-    case RowFrameRate: return 6;
++    case RowFrameRate: return 9;
+ #endif
+     case RowDisplayMode: return 3;
+     case RowFpsCounter: return 2;
+@@ -271,7 +271,8 @@ std::string ChoiceLabel(uint32_t row, uint32_t choice) {
+         return choice == 1 ? (pal ? "50" : "60") : choice == 2 ? (pal ? "25" : "30") : "";
+ #endif
+         if (choice == 5) return MS(Id::Uncapped);
+-        return choice < 5 ? Pacer::Name(static_cast<Pacer::Rate>(choice)) : "";
++        if (choice == 6) return MS(Id::AspectAuto);
++        return choice < 9 ? Pacer::Name(static_cast<Pacer::Rate>(choice)) : "";
+     }
+     case RowFpsCounter: return choice == 0 ? MS(Id::Aniso1) /* "off" */ : "on";
+     case RowGameRate: return choice == 0 ? MS(Id::GameRatePal) : MS(Id::GameRateSixty);
+@@ -387,6 +388,12 @@ void ps2e_graphics_set_display_setting(ps2e_s32 setting, ps2e_s32 choice) {
      if (setting >= 0 && choice >= 0) te::display::Set(static_cast<uint32_t>(setting), static_cast<uint32_t>(choice));
  }
  
@@ -714,10 +1704,198 @@ index 3e30263918c06fd0b299fb8961e2e589edd4b690..e903b8d376a736dab0e304cd4bb78313
  extern "C" ps2e_s32 ps2e_system_slide_steering_fixed(void) {
      return te::GetSettings().slide_steering_fixed && !RetailRules() ? 1 : 0;
 diff --git a/platform/nativeee/host/graphics.cpp b/platform/nativeee/host/graphics.cpp
-index 1354f5e3382247a02545a0264207078fc86a16f4..560d4a2b3cc5e455e43a5000c7599ab1b2287736 100644
+index 1354f5e3382247a02545a0264207078fc86a16f4..927a93747bfb34f13a103f58968d7523edf4dbe3 100644
 --- a/platform/nativeee/host/graphics.cpp
 +++ b/platform/nativeee/host/graphics.cpp
-@@ -5132,18 +5132,28 @@ void RenderBetween(Gfx::Frame& prev, Gfx::Frame& cur, double fraction, int64_t s
+@@ -86,6 +86,8 @@ extern "C" size_t vglMemFree(int type);
+ 
+ #include "engine/platform/ps2e/ps2e_draw.h"
+ #include "engine/platform/ps2e/present_pacer.h"
++#include "engine/platform/ps2e/swap_clock.h"
++#include "desktop_cadence.h"
+ #include "engine/platform/host/platform.h"
+ #include "engine/render/backends/gl/gl_census.h"
+ #include "engine/render/backends/gl/gl_gpu_lifetime.h"
+@@ -287,6 +289,7 @@ struct Gfx {
+         int screen_w = 0, screen_h = 0;
+         uint64_t harness_key = 0;                 // the boundary this present precedes (te_harness.h's key)
+         uint64_t picture = 0;                     // the picture's ordinal (1-based, as the game produced them)
++        bool movie = false;                       // display each pre-rendered frame once at the decoder cadence
+         bool have_edge = false;                   // the pacer edge of the field this picture follows (play mode)
+         int64_t edge_ns = 0;
+         uint64_t field = 0;
+@@ -325,7 +328,7 @@ struct Gfx {
+         // The presenter: the cadence (te_display's frame rate, taken at the next picture), the pacer, its census
+         ps2r::ps2e::PresentPacer pacer;
+         int pacer_rate = -1;                       // the rate the pacer is set to (-1: not yet)
+-        bool interpolate = false;                  // video.interp / TE_GFX_INTERP (the frames between two pictures; off = the newest repeated)
++        std::atomic<bool> interpolate{false};                  // video.interp / TE_GFX_INTERP (the frames between two pictures; off = the newest repeated)
+         bool dump_interp = false;                  // TE_GFX_DUMP_INTERP
+         bool probe_half = false;                   // TE_GFX_INTERP_PROBE: at every picture's arrival the half-way frame of (previous,
+                                                    // newest) is built and dumped as frame_<picture>_i500.ppm (the quality judge's
+@@ -360,6 +363,7 @@ struct Gfx {
+             if (thread.joinable()) thread.join();
+         }
+     } rt;
++    int monitor_hz = 0;
+     std::atomic<int> frame_rate{1};                // te_display's setting (0 = 30 .. 4 = 240, 5 = uncapped), read by the render thread
+     std::atomic<bool> interp_active{false};        // the presenter interpolates (slot-paced + interpolation on): draws of different tags stay apart
+     ps2r::ps2e::InterpTag tag;                     // the tag OpenDraw stamps (SetDrawTag / ClearDrawTag; the game thread's)
+@@ -370,6 +374,7 @@ struct Gfx {
+     uint64_t pictures_handed = 0;                  // game pictures handed over (the game thread's count: the ordinals)
+     std::chrono::steady_clock::time_point first_present{};
+     bool have_first_present = false;
++    uint64_t first_local_present = 0;
+     uint64_t start_frames = 0, clears = 0, sprites = 0, turned_sprites = 0, strips = 0, text_quads = 0, textures_loaded = 0;
+     uint64_t scene_mark[4] = {0, 0, 0, 0};
+     bool summary_armed = false;
+@@ -891,11 +896,25 @@ void RenderLoop() {
+     if (!std::getenv("TE_NO_QOS")) ps2r::platform::host::PinCurrentThreadInteractive("te-render", ps2r::platform::host::ThreadRole::Graphics);
+     te::prof::BindThread(te::prof::kRender);
+     if (!ps2e_draw_bind_thread(g.dev, 1)) std::fprintf(stderr, "[te.gfx] render thread: the GL context did not bind\n");
++    const bool smooth = !te::GetSettings().deterministic && !std::getenv("TE_LEGACY_PACING");
++    using Swap = ps2r::ps2e::SwapClock;
++    te::gfx::DesktopCadence cadence;
++    unsigned cpus = 0;
++#if defined(_WIN32)
++    cpus = ps2r::host::ProcessCpus();
++#endif
++    const char* times_path = std::getenv("TE_FRAME_TIMES");
++    struct Times {
++        FILE* fp;
++        ~Times() { if (fp) std::fclose(fp); }
++    } times{times_path && *times_path ? std::fopen(times_path, "wb") : nullptr};
++    if (times.fp) std::fputs("picture,slot_ns,begin_ns,finish_ns,sleep_ns,fraction,age_ns\n", times.fp);
+     ps2r::host::RaiseTimerResolution();   // the slot trains at 120 / 144 / 240 (Windows: the 1 ms period + the waitable timer)
+     for (;;) {
+         std::unique_lock<std::mutex> lock(rt.mutex);
+         // The cadence: the setting as it stands at this picture (the pacer re-set when it changed)
+-        const int rate_index = g.frame_rate.load(std::memory_order_relaxed);
++        const auto requested_rate = static_cast<Rate>(g.frame_rate.load(std::memory_order_relaxed));
++        const int rate_index = int(cadence.Resolve(requested_rate, g.monitor_hz, rt.interpolate, cpus));
+         if (rate_index != rt.pacer_rate) {
+             rt.pacer_rate = rate_index;
+             rt.pacer.SetRate(static_cast<Rate>(rate_index));
+@@ -905,7 +924,7 @@ void RenderLoop() {
+                          ps2r::ps2e::PresentPacer::PacedBySlots(static_cast<Rate>(rate_index)) ? (rt.interpolate ? " (the frames between two pictures interpolated)" : " (the newest picture repeated between pictures)") : "");
+         }
+         const Rate rate = static_cast<Rate>(rt.pacer_rate);
+-        const bool slots = ps2r::ps2e::PresentPacer::PacedBySlots(rate) && rt.cur >= 0 && rt.slots[rt.cur].have_edge;
++        const bool slots = ps2r::ps2e::PresentPacer::PacedBySlots(rate) && rt.cur >= 0 && rt.slots[rt.cur].have_edge && !rt.slots[rt.cur].movie;
+         // Wait for work: a job, a picture, or (slot-paced) the next slot's time less a millisecond
+         if (slots) {
+             const int64_t slot = rt.pacer.NextSlotNs(NowNs());
+@@ -1007,18 +1026,26 @@ void RenderLoop() {
+             // bucket as it submits (SubmitBuckets), the others here
+             const bool lazy = !ps2r::ps2e::PresentPacer::PacedBySlots(rate) && rt.pacer.ShowsPicture(f.picture);
+             if (!lazy) ExpandDeferred(f.buckets, f.deferred, f.deferred_used);
+-            if (ps2r::ps2e::PresentPacer::PacedBySlots(rate)) {
++            if (f.movie && rt.prev >= 0 && !rt.slots[rt.prev].movie) rt.interpolator.ResetHistory();
++            if (!f.movie && ps2r::ps2e::PresentPacer::PacedBySlots(rate)) {
+                 // the cadence is the slot train's: the picture is resolved for a judge's capture only (its hash and dump are
+                 // the same at every rate); the slots show it, and the frames between it and the previous one
+                 if (f.have_edge) rt.pacer.OnTickEdge(f.edge_ns);
+                 RenderFrame(f, CaptureArmed() ? Show::Capture : Show::None);
+                 if (rt.probe_half && rt.prev >= 0 && rt.slots[rt.prev].send && f.send) ProbeHalf(rt.slots[rt.prev], f);
+-            } else if (rt.pacer.ShowsPicture(f.picture)) {
++            } else if (f.movie || rt.pacer.ShowsPicture(f.picture)) {
+                 // 60 (every picture) and the shown half of 30: the picture presented as it arrives
+                 const int64_t now = NowNs();
++                Swap::Arm(smooth && f.have_edge ? f.edge_ns + (cpus && cpus <= 2 ? 13800000 : 11000000) : 0);
+                 RenderFrame(f, Show::Present);
++                Swap::deadline_ns = 0;
++                const int64_t finished_ns = NowNs();
++                if (!f.movie) cadence.Presented(finished_ns, finished_ns - taken_ns - Swap::slept_ns);
++                if (times.fp) std::fprintf(times.fp, "%llu,%lld,%lld,%lld,%lld,1,%lld\n",
++                    (unsigned long long)f.picture, (long long)f.edge_ns, (long long)now,
++                    (long long)NowNs(), (long long)Swap::slept_ns, (long long)(now - f.edge_ns));
+                 ExpandDeferred(f.buckets, f.deferred, f.deferred_used);   // any left (a picture not sent)
+-                if (f.have_edge) NoteLatency(f.edge_ns, now);
++                if (f.have_edge) NoteLatency(f.edge_ns, finished_ns);
+                 {
+                     // the tick lock's census and its rise test: the picture's work here, the present call itself excluded
+                     const double busy = double(NowNs() - taken_ns) / 1e6;
+@@ -1078,8 +1105,14 @@ void RenderLoop() {
+             const int64_t t = NowNs();
+             const int64_t period = 1000000000LL / 60;   // the game's tick (the FieldPacer's hz is the clock's; 60 by default)
+             double fraction = 1.0;
+-            if (rt.interpolate && prev >= 0 && rt.slots[prev].have_edge && rt.slots[cur].send && rt.slots[prev].send) {
+-                fraction = double(t - rt.delay_ns - rt.slots[cur].edge_ns) / double(period);
++            if (rt.interpolate && prev >= 0 && !rt.slots[prev].movie && rt.slots[prev].have_edge && rt.slots[cur].send && rt.slots[prev].send) {
++                // Keep sample times on the ideal cadence even when the OS wakes us late.
++                // At integer multiples use the exact half/quarter steps. Other rates
++                // retain a small fixed guard for game pictures still being built.
++                const auto sample = smooth && rt.pacer.SlotPeriodNs()
++                    ? slot_ns - (ps2r::ps2e::PresentPacer::SlotsPerTick(rate) ? 0 : 4200000)
++                    : t - rt.delay_ns;
++                fraction = double(sample - rt.slots[cur].edge_ns) / double(period);
+                 if (fraction < 0.0) fraction = 0.0;
+                 if (fraction > 1.0) fraction = 1.0;
+             }
+@@ -1088,7 +1121,17 @@ void RenderLoop() {
+                              rt.slots[cur].have_edge ? "yes" : "NO", rt.slots[cur].have_edge ? double(t - rt.slots[cur].edge_ns) / 1e6 : -1.0, fraction, prev,
+                              int(prev >= 0 && rt.slots[prev].send), int(rt.slots[cur].send));
+             if (fraction >= 0.97) fraction = 1.0;   // within a third of a millisecond of the newest picture: the picture itself
++            // The slack belongs before the swap. Rendering cost varies from picture
++            // to picture, but each output has the same wall-clock presentation phase.
++            const int64_t interval = rt.pacer.SlotPeriodNs();
++            Swap::Arm(smooth && interval ? slot_ns + interval * 4 / 5 : 0);
+             RenderBetween(prev >= 0 ? rt.slots[prev] : rt.slots[cur], rt.slots[cur], fraction, slot_ns);
++            Swap::deadline_ns = 0;
++            const int64_t finished_ns = NowNs();
++            cadence.Presented(finished_ns, finished_ns - t - Swap::slept_ns);
++            if (times.fp) std::fprintf(times.fp, "%llu,%lld,%lld,%lld,%lld,%.4f,%lld\n",
++                (unsigned long long)rt.slots[cur].picture, (long long)slot_ns, (long long)t,
++                (long long)NowNs(), (long long)Swap::slept_ns, fraction, (long long)(t - rt.slots[cur].edge_ns));
+             lock.lock();
+             rt.pacer.SlotServed(slot_ns, t);
+             rt.drawing = false;
+@@ -1153,7 +1196,7 @@ bool EnsureDevice() {
+     cfg.window_height = g.display_h * 2;
+     cfg.window_width = (cfg.window_height * 4 + 1) / 3;
+     cfg.headless = g.headless ? 1 : 0;
+-    cfg.title = "TwinsanityEvolved";
++    cfg.title = "Crash Twinsanity";
+     // the threads' locks made before the device's memory is (the Vita: below)
+     PrimeThreadSync();
+     // PS2E_DRAW_STENCIL_DIAG=1 (the cryscave flicker diagnosis): the engine logs the stencil's histogram at the shadow bracket's
+@@ -1173,6 +1216,13 @@ bool EnsureDevice() {
+         return false;
+     }
+     te::display::Apply();   // the display settings read before the device existed
++#if defined(_WIN32)
++    // Finish the initial desktop mode switch before any GL handovers.
++    if (!g.headless && ps2e_draw_pump(g.dev)) te::RequestExit(0);
++    g.monitor_hz = ps2e_draw_refresh_rate(g.dev);
++    if (g.monitor_hz > 0) std::fprintf(stderr, "[te.gfx] desktop: %d Hz, %u logical processors available\n",
++                                       g.monitor_hz, ps2r::host::ProcessCpus());
++#endif
+     std::fprintf(stderr, "[te.gfx] %s\n", te::display::Describe().c_str());
+     if (g.gpu_timers) ps2e_draw_set_gpu_timers(g.dev, g.gpu_timers);   // (no GL call: the queries are made at the first frame)
+     if (te::prof::DrawBenchWanted()) te::prof::DrawBench(g.dev);   // TE_PROF_BENCH=2: before any frame (the GL thread is this one)
+@@ -1635,7 +1685,13 @@ struct BuildPool {
+             n = std::max(0, std::min(8, std::atoi(v)));
+         } else {
+             int cpus = int(std::thread::hardware_concurrency());
++#if defined(_WIN32)
++            if (const auto available = ps2r::host::ProcessCpus()) cpus = int(available);
++#endif
+             n = cpus >= 3 ? std::max(1, std::min(4, cpus - 3)) : 0;
++#if defined(_WIN32)
++            if (cpus > 1 && cpus <= 4) n = cpus <= 2 ? 1 : 2;
++#endif
+ #if defined(__vita__)
+             // the three cores an application gets, shared by the game thread, the render thread and two builders (the
+             // builders run below both -- Run -- and take what the other two leave; TE_GFX_BUILD_THREADS=1 for an A/B)
+@@ -4946,6 +5002,7 @@ void NotePresented() {
+     if (!g.have_first_present) {
+         g.have_first_present = true;
+         g.first_present = Steady::now();
++        g.first_local_present = presents;
+ #if defined(__vita__)
+         // the log's synced start-up ends here: from now on no thread -- this one, the drawing thread, above all: its pace
+         // census every TE_GFX_SUMMARY_EVERY presents is ~40 lines -- waits on the memory card (runner/te_vita.cpp)
+@@ -5132,18 +5189,28 @@ void RenderBetween(Gfx::Frame& prev, Gfx::Frame& cur, double fraction, int64_t s
          // fraction 1 on this very pair must reproduce the newest picture: the worst vertex error per kind
          std::vector<ps2r::ps2e::InterpOutput> check;
          ps2r::ps2e::SceneInterpolator probe;
@@ -753,6 +1931,45 @@ index 1354f5e3382247a02545a0264207078fc86a16f4..560d4a2b3cc5e455e43a5000c7599ab1
              const auto& a = cur.items[worst_item].verts[worst_v];
              const auto& b = check[worst_item].verts[worst_v];
              std::fprintf(stderr, ": drawn (%.2f %.2f z %.0f q %.5f) got (%.2f %.2f z %.0f)", a.x, a.y, a.z, a.q, b.x, b.y, b.z);
+@@ -5423,6 +5490,9 @@ void PresentFrame(bool send) {
+             for (auto& r : g.storage_retired) f.retired_storage.push_back(std::move(r));
+             g.storage_retired.clear();
+             f.send = send;
++#if defined(_WIN32)
++            f.movie = movie_picture && !te::GetSettings().deterministic;
++#endif
+             f.lock_fields = lock_fields;
+ #if defined(__vita__)
+             f.pool_ordinal = g_pool.recording;   // (the compact records' pool entries this picture names: StatePool)
+@@ -5513,7 +5583,7 @@ std::string PresentCensus() {
+     double shown_fps = 0;
+     if (g.have_first_present) {
+         const double s = std::chrono::duration<double>(Steady::now() - g.first_present).count();
+-        if (s > 0.5) shown_fps = double(g.presents.load() - 1) / s;
++        if (s > 0.5 && g.presents.load() > g.first_local_present) shown_fps = double(g.presents.load() - g.first_local_present) / s;
+     }
+     const auto c = rt.pacer.Count();
+     char buf[2048];
+@@ -6171,6 +6241,10 @@ void RegisterStateSection() {
+                 g.pictures = presents;   // a state before version 5: every present was a picture
+                 g.pictures_handed = presents;
+                 OnRender([] {
++                    g.have_first_present = false;
++                    g.rt.interpolator.ResetHistory();
++                    g.rt.arrival_count = 0;
++                    g.rt.delay_ns = 0;
+                     DropAllPending();   // (the eager textures not made yet: their ids are not the loaded state's)
+                     for (auto& [address, handle] : g.textures) if (g.dev) ps2e_draw_texture_destroy(g.dev, handle);
+                 });
+@@ -6254,7 +6328,7 @@ bool Headless() {
+ }
+ 
+ void SetFrameRate(int rate) {
+-    g.frame_rate.store(std::clamp(rate, 0, 5), std::memory_order_relaxed);
++    g.frame_rate.store(std::clamp(rate, 0, 8), std::memory_order_relaxed);
+     if (g.rt.started) g.rt.wake.notify_one();   // the render thread re-sets its pacer at its next pass
+ }
+ void SetInterpolation(bool on) {
 diff --git a/platform/nativeee/host/graphics_particles.cpp b/platform/nativeee/host/graphics_particles.cpp
 index 86da33bdf0d560b933c3b38429eb39502e663c55..8e14664075ad5e8ea89113c9fc233583727d7589 100644
 --- a/platform/nativeee/host/graphics_particles.cpp
@@ -765,6 +1982,208 @@ index 86da33bdf0d560b933c3b38429eb39502e663c55..8e14664075ad5e8ea89113c9fc233583
      const uint8_t* on = te::GuestPointer(kWidescreenTv, 1);
      return on && *on ? kWideAspect / shape : 1.f;
  }
+diff --git a/platform/nativeee/host/graphics_scene.cpp b/platform/nativeee/host/graphics_scene.cpp
+index c4f2b76c3b92ab8465939dcd32fe42bca752aa33..505ad89a7e3962c37dea860d798bb5d316164248 100644
+--- a/platform/nativeee/host/graphics_scene.cpp
++++ b/platform/nativeee/host/graphics_scene.cpp
+@@ -440,20 +440,51 @@ const RenderView* CurrentView() {
+     return p && *p ? Guest<RenderView>(*p) : nullptr;
+ }
+ 
+-std::optional<Matrix> WorldOfScreen(const Matrix& screen) {
+-    const RenderView* view = CurrentView();
+-    if (!view) return std::nullopt;
++bool InvertWorldToScreen(const RenderView& view, double inv[16]) {
+     // in double throughout: the camera->screen matrix is projective with entries ~1e6 beside ~1; a float product and
+     // inverse leave a shear of a few parts per thousand in the world's basis, which a far object's re-projection shows
+-    double cam[16], c2s[16], ws[16], inv[16], sc[16], w[16];
++    double cam[16], c2s[16], ws[16];
+     for (int r = 0; r < 4; ++r)
+         for (int c = 0; c < 4; ++c) {
+-            cam[r * 4 + c] = view->toCamera[r][c];
+-            c2s[r * 4 + c] = view->cameraToScreen[r][c];
+-            sc[r * 4 + c] = screen[r][c];
++            cam[r * 4 + c] = view.toCamera[r][c];
++            c2s[r * 4 + c] = view.cameraToScreen[r][c];
+         }
+     ps2r::ps2e::SceneInterpolator::Multiply4(cam, c2s, ws);
+-    if (!ps2r::ps2e::SceneInterpolator::Invert4(ws, inv)) return std::nullopt;
++    return ps2r::ps2e::SceneInterpolator::Invert4(ws, inv);
++}
++
++std::optional<Matrix> WorldOfScreen(const Matrix& screen) {
++    const RenderView* view = CurrentView();
++    if (!view) return std::nullopt;
++#if defined(__vita__)
++    double inv[16];
++    if (!InvertWorldToScreen(*view, inv)) return std::nullopt;
++#else
++    // Interpolation tags hundreds of instances under one camera. The guest can rewrite a view in place, even
++    // within a picture, so key the inverse by the exact input bits and the calling thread's rounding mode.
++    struct CameraInverse {
++        float toCamera[4][4], cameraToScreen[4][4];
++        double inverse[16];
++        int rounding;
++        bool valid;
++    };
++    static thread_local CameraInverse cache{};
++    const int rounding = std::fegetround();
++    if (!cache.valid || cache.rounding != rounding ||
++        std::memcmp(cache.toCamera, view->toCamera, sizeof cache.toCamera) != 0 ||
++        std::memcmp(cache.cameraToScreen, view->cameraToScreen, sizeof cache.cameraToScreen) != 0) {
++        cache.valid = false;
++        if (!InvertWorldToScreen(*view, cache.inverse)) return std::nullopt;
++        std::memcpy(cache.toCamera, view->toCamera, sizeof cache.toCamera);
++        std::memcpy(cache.cameraToScreen, view->cameraToScreen, sizeof cache.cameraToScreen);
++        cache.rounding = rounding;
++        cache.valid = rounding >= 0;
++    }
++    const double* inv = cache.inverse;
++#endif
++    double sc[16], w[16];
++    for (int r = 0; r < 4; ++r)
++        for (int c = 0; c < 4; ++c) sc[r * 4 + c] = screen[r][c];
+     ps2r::ps2e::SceneInterpolator::Multiply4(sc, inv, w);
+     Matrix out;
+     for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) out[r][c] = float(w[r * 4 + c]);
+diff --git a/platform/nativeee/host/language.cpp b/platform/nativeee/host/language.cpp
+index e44cd3eb2f7da41898689779023216668e2e034b..2f81d47810af1df111a7b5a3f3b1cbc4337ea3f1 100644
+--- a/platform/nativeee/host/language.cpp
++++ b/platform/nativeee/host/language.cpp
+@@ -351,15 +351,24 @@ int32_t TextBank() {
+ 
+ uint32_t TextCount() { return uint32_t(Resolve().texts.size()); }
+ int32_t TextSelected() { return Resolve().text; }
++static bool BilingualMenu(const Table& t) {
++    return t.texts.size() == 2 && t.speeches.size() == 1 && t.texts[0].name == "english" &&
++           t.speeches[0].name == "english" && t.texts[1].name == "portuguese";
++}
++
+ std::string TextLabel(uint32_t choice) {
+     const Table& t = Resolve();
+-    return choice < t.texts.size() ? t.texts[choice].name : "";
++    if (choice >= t.texts.size()) return "";
++    if (BilingualMenu(t)) return choice == 0 ? "en" : "pt-br";
++    const auto& language = t.texts[choice];
++    return language.name == "portuguese" && !language.pack.empty() ? "PT-BR" : language.name;
+ }
+ 
+ uint32_t SpeechCount() { return uint32_t(Resolve().speeches.size()); }
+ int32_t SpeechSelected() { return Resolve().speech; }
+ std::string SpeechLabel(uint32_t choice) {
+     const Table& t = Resolve();
++    if (BilingualMenu(t) && choice == 0) return "en";
+     return choice < t.speeches.size() ? t.speeches[choice].name : "";
+ }
+ 
+diff --git a/platform/nativeee/host/language_mod.cpp b/platform/nativeee/host/language_mod.cpp
+index 7e4a365e22b6621554c8fd53fa9d678cd5f4b31c..7e178e58e7d1285a5648b08b7d83e8ede1070e7a 100644
+--- a/platform/nativeee/host/language_mod.cpp
++++ b/platform/nativeee/host/language_mod.cpp
+@@ -227,8 +227,8 @@ void AppendRows(Table& table) {
+     // the disc's English text: the slot whose Code text IS English (this PAL image keeps it in the `Spanish` slot)
+     const Bank* english = nullptr;
+     for (const Bank& b : table.banks) if (b.recognised && b.content == "english") { english = &b; break; }
+-    const TextLanguage* english_row = nullptr;
+-    for (const TextLanguage& l : table.texts) if (l.pack.empty() && l.name == "english") { english_row = &l; break; }
++    int32_t english_slot = -1; // appending language rows can invalidate pointers into table.texts
++    for (const TextLanguage& l : table.texts) if (l.pack.empty() && l.name == "english") { english_slot = l.slot; break; }
+     std::string english_keys[2];
+     bool keyed = false;
+     int rows = 0;
+@@ -245,7 +245,7 @@ void AppendRows(Table& table) {
+             skip("the disc has a text language '" + name + "' already");
+             continue;
+         }
+-        if (!english || !english_row) { skip("this disc has no English text to line the translation up with"); continue; }
++        if (!english || english_slot < 0) { skip("this disc has no English text to line the translation up with"); continue; }
+         if (!keyed) {
+             for (int f = 0; f < 2; ++f) {
+                 std::string file, error;
+@@ -293,7 +293,7 @@ void AppendRows(Table& table) {
+         TextLanguage row;
+         row.name = name;
+         row.pack = info.id;
+-        row.slot = english_row->slot;   // its files stand in for the English text's (the game reads that slot's numbers)
++        row.slot = english_slot;   // its files stand in for the English text's (the game reads that slot's numbers)
+         table.texts.push_back(row);
+         why += " [" + info.id + ": row '" + name + "', " + std::to_string(TextsOf(m.text[0]).size()) + " + " +
+                std::to_string(TextsOf(m.text[1]).size()) + " texts (made from this disc's English), " +
+@@ -348,7 +348,12 @@ void ps2e_system_language_text(ps2e_s32 file, ps2e_u32 out, ps2e_s32 size) {
+     std::memcpy(p, text.data(), n);
+ }
+ 
+-ps2e_s32 ps2e_text_direction(void) { return te::language::mod::RightToLeft() ? 1 : 0; }
++ps2e_s32 ps2e_text_direction(void) {
++    const auto* pack = te::language::mod::ActiveLoaded();
++    if (!pack) return te::text::kTextGame;
++    if (pack->rtl) return te::text::kTextArabic;
++    return pack->language == "portuguese" && !pack->font.empty() ? te::text::kTextLatin1 : te::text::kTextGame;
++}
+ 
+ ps2e_s32 ps2e_text_font_size(void) { return ps2e_s32(te::language::mod::Font().size()); }
+ 
+diff --git a/platform/nativeee/host/mods.cpp b/platform/nativeee/host/mods.cpp
+index 5e64154aef657881291a0b15d20ae46745d7b796..06e18d0c6b63412b05e849eda0170eae8419d3e8 100644
+--- a/platform/nativeee/host/mods.cpp
++++ b/platform/nativeee/host/mods.cpp
+@@ -45,6 +45,7 @@ bool g_have_player = false;
+ std::string g_folder;
+ std::vector<std::string> g_order;
+ std::vector<std::string> g_applied;
++std::string g_portuguese_bank, g_portuguese_font;
+ std::vector<Info> g_packs;   // the folder's LANGUAGE PACKS (kind language, by id): not mods -- no registry entry
+ uint32_t g_overrides = 0;
+ std::function<uint64_t()> g_hits;
+@@ -368,6 +369,8 @@ uint32_t ScanFolder(const std::string& mods_dir) {
+     std::vector<Entry>& entries = Entries();
+     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const Entry& e) { return e.folder; }), entries.end());
+     g_packs.clear();
++    g_portuguese_bank.clear();
++    g_portuguese_font.clear();
+     g_folder = mods_dir;
+     g_applied.clear();
+     g_overrides = 0;
+@@ -531,6 +534,26 @@ const Info* FindInfo(const std::string& id, Info* storage) {
+     return nullptr;
+ }
+ 
++void AddBundledPortuguese(const std::string& manifest, const std::string& bank, const std::string& font) {
++    if (bank.empty() || font.empty() || Find("portuguese")) return;
++    for (const auto& p : g_packs)
++        if (p.id == "portuguese" || p.language.id == "portuguese") return;
++    json::Value m;
++    std::string error;
++    if (!json::Parse(manifest, m, &error) || !m.IsObject() || m.String("kind") != "language"
++        || m.String("id") != "portuguese") return;
++    Info pack;
++    pack.id = "portuguese";
++    pack.kind = Kind::Language;
++    pack.manifest = manifest;
++    FillInfo(m, pack);
++    if (pack.language.id != pack.id || pack.language.text_bank != "data/ptbr.bank" ||
++        pack.language.font != "data/ptbr.font") return;
++    g_portuguese_bank = bank;
++    g_portuguese_font = font;
++    g_packs.push_back(std::move(pack));
++}
++
+ std::vector<Info> LanguagePacks() { return g_packs; }   // by id (the scan's order)
+ 
+ void DropPackKeys(const std::string& settings_path) {
+@@ -615,6 +638,12 @@ bool ReadModFile(const std::string& id, const std::string& relpath, std::vector<
+     out.clear();
+     std::string dir;
+     for (const Entry& e : Entries()) if (e.folder && e.mod.id == id) dir = e.info.dir;
++    if (id == "portuguese" && !g_portuguese_bank.empty() &&
++        (relpath == "data/ptbr.bank" || relpath == "data/ptbr.font")) {
++        const auto& data = relpath == "data/ptbr.bank" ? g_portuguese_bank : g_portuguese_font;
++        out.assign(data.begin(), data.end());
++        return true;
++    }
+     for (const Info& p : g_packs) if (p.id == id) dir = p.dir;
+     if (dir.empty()) { if (error) *error = "no folder mod or language pack '" + id + "'"; return false; }
+     std::string clean;
 diff --git a/platform/nativeee/host/te_display.h b/platform/nativeee/host/te_display.h
 index fb85ec4b19fcd41d8baf13e723c8eae1572df822..d4ba0618cd99fa44c0d3a3ee5c8eef001877a733 100644
 --- a/platform/nativeee/host/te_display.h
@@ -793,11 +2212,323 @@ index 0a7798be2a36b6b6eb066dc2db6e806000fad429..ad433307cc07129cab14c51d905509a4
      bool slide_steering_fixed = true;
      bool invincible_to_explosions = false;
      bool verbose = false;
+diff --git a/platform/nativeee/host/te_mods.h b/platform/nativeee/host/te_mods.h
+index 98598313e78b494fab04fa27d8f82a3423c7ae0c..4292eb968b41a19a7f08b43bf54575f90df3f5ca 100644
+--- a/platform/nativeee/host/te_mods.h
++++ b/platform/nativeee/host/te_mods.h
+@@ -152,6 +152,7 @@ const Info* FindInfo(const std::string& id, Info* storage);   // one row by id (
+ // The LANGUAGE PACKS of the mods folder (mod.json kind "language", by id): translations the language table offers as text
+ // languages (te_language_mod.h) -- not mods: no switch, no place on the Mods page or in mods.order, never the -mods card
+ std::vector<Info> LanguagePacks();
++void AddBundledPortuguese(const std::string& manifest, const std::string& bank, const std::string& font);
+ // A language pack's stale lines in a settings file -- `mods.<pack>.enabled` (an earlier version's switch) and its place in
+ // `mods.order` -- dropped (the file is written only when something went)
+ void DropPackKeys(const std::string& settings_path);
+diff --git a/platform/nativeee/te_text_shape.h b/platform/nativeee/te_text_shape.h
+index 8e6e2931898210bae2532c262cb369056ddb5158..25d0fb946a83932aa0df2a5651c686867ee82118 100644
+--- a/platform/nativeee/te_text_shape.h
++++ b/platform/nativeee/te_text_shape.h
+@@ -1,10 +1,10 @@
+-// platform/nativeee/te_text_shape.h -- the text layer's ARABIC: a string of the game's 8-bit text (a language mod's bank is
+-// Windows-1256) shaped and ordered for drawing, then laid out by the game's own line rules.
++// platform/nativeee/te_text_shape.h -- a language pack's 8-bit text (Arabic: Windows-1256, Brazilian Portuguese:
++// Latin-1) shaped and ordered for drawing, then laid out by the game's own line rules.
+ //
+ // Compiled into the game module with the text layer (platform/nativeee/wasm/text_shape.cpp: plain C++, no allocation, no
+ // state) and natively for its unit test (platform/nativeee/tests/test_text_shape.cpp), so every platform draws the same.
+ //
+-//   Shape    the string's lines (split at '~' as the game's RenderText does), each line's logical codepoints given their
++//   Shape    split at '~' as RenderText does. Latin-1 keeps the bytes in order. For Arabic the codepoints are given their
+ //            contextual forms (isolated / initial / medial / final by joining class; lam + alef as one ligature), then put
+ //            in display order: a right-to-left line reversed with its Latin and digit runs kept left to right, ( ) mirrored
+ //            in right-to-left runs, ASCII digits drawn as Arabic-Indic digits in a right-to-left paragraph.
+@@ -22,9 +22,11 @@
+ 
+ namespace te::text {
+ 
++// ps2e_text_direction: the plain game path, the original Arabic pack, or the US Portuguese pack's Latin accents.
++enum : uint8_t { kTextGame = 0, kTextArabic = 1, kTextLatin1 = 2 };
+ constexpr int kMaxGlyphs = 0x800;   // TextLayout::glyphs' capacity
+ constexpr int kMaxLines = 64;       // TextLayout::lines'
+-enum : uint8_t { kFontGame = 0, kFontArabic = 1 };
++enum : uint8_t { kFontGame = 0, kFontPack = 1, kFontArabic = kFontPack };
+ constexpr uint8_t kNoGlyph = 0xFF;
+ 
+ // The byte's codepoint in Windows-1256 (ASCII below 0x80)
+@@ -58,7 +60,7 @@ struct ShapedText {
+     int missing;          // glyphs neither font has (Resolve)
+ };
+ 
+-void Shape(const char* text, ShapedText* out);
++void Shape(const char* text, ShapedText* out, bool latin1 = false);
+ 
+ struct FontTables {
+     const uint32_t* arabicCodepoints;   // the Arabic font's glyph i draws arabicCodepoints[i]
 diff --git a/platform/nativeee/wasm/graphics_text.cpp b/platform/nativeee/wasm/graphics_text.cpp
-index eaa6d7b04f8ecdc835e5a74276c032f26d266fe3..ebd705a8efbca842a55096e46ae8699527185251 100644
+index eaa6d7b04f8ecdc835e5a74276c032f26d266fe3..dda5c4c62e3f11c4c458e57d70bb35b487a8e93e 100644
 --- a/platform/nativeee/wasm/graphics_text.cpp
 +++ b/platform/nativeee/wasm/graphics_text.cpp
-@@ -472,7 +472,7 @@ void Platform::Graphics::QueuePlatformTexts(Renderer* renderer, Font* font)
+@@ -41,38 +41,137 @@ f32 Corner(s32 frameSize)
+     return 32768.0f - static_cast<f32>(frameSize * 16) * 0.5f;
+ }
+ 
+-// ---- a language mod's right-to-left text: shaped by te_text_shape.h, drawn with two fonts -------------
+-// Font::Begin asks the platform whether the language in force reads right to left; while it does, a text holding an Arabic
+-// letter is shaped and laid out here, its Arabic glyphs from the language's own font (read from the platform the first time
+-// one is drawn: nothing is loaded for any other language), everything else from the game's font. Any other text takes the
+-// game's own path below, unchanged.
+-bool g_RightToLeft;
++// ---- language packs: shaped by te_text_shape.h, drawn with two fonts -------------
++// Keep a separate lazy cache for the Arabic and Portuguese packs. English and plain ASCII still go directly
++// through the original game font. Switching back to a pack reuses its materials and glyph tables.
++u8 g_TextMode;
+ s32 g_DiagOn = -1;
+ 
+-struct ArabicFont
++struct PackFont
+ {
+     bool tried;
+     Font* font;
+     s32 count;
+     u32 codepoints[256];
+ };
+-ArabicFont g_Arabic;
++PackFont g_Arabic, g_Portuguese;
+ te::text::ShapedText g_Shaped;
+ te::text::LaidText g_Laid;
+ te::text::Diag g_Diag;
+ 
+ constexpr u32 FontTableMagic = 0x4D474554;   // "TEGM": the codepoint table after the glyphs
+ 
++// The bundled one-page Latin atlas must not perturb the guest's allocator. In particular, the physics
++// engine uses the order of body addresses to decide which body tests a collision. These objects have
++// guest lifetime and never enter the game's resource tables or the disk manager.
++constexpr u32 LatinBytes = 41867;
++constexpr u32 LatinImage = 16 + 0x60 + 0x20;
++constexpr u32 LatinPacket = 41056;
++constexpr u32 LatinMaterialBytes = 127;
++constexpr u32 LatinGlyphs = 26;
++static_assert(sizeof(te_gfx_texture_header) == 0x60);
++static_assert(LatinImage + LatinPacket + LatinMaterialBytes + 8 + LatinGlyphs * sizeof(Vector4) +
++              12 + LatinGlyphs * sizeof(u32) == LatinBytes);
++alignas(64) u8 g_LatinBytes[LatinBytes];
++Vector4 g_LatinGlyphs[LatinGlyphs];
++Font g_LatinFont;
++te_gfx_texture g_LatinTexture;
++te_gfx_shader g_LatinShader;
++te_gfx_material g_LatinMaterial;
++MaterialResource g_LatinResource;
++
++Font* PortugueseFont()
++{
++    const auto* original = reinterpret_cast<const te_gfx_material*>(g_TextMaterial);
++    if (!original || original->magic != TE_GFX_MATERIAL_MAGIC || original->kind != TE_GFX_MATERIAL_RESOURCE ||
++        original->bucket != 26 || original->activatedShaders != 0x10000000 || original->shaderCount != 1 ||
++        !original->shaders[0]) return nullptr;
++    const auto* shader = reinterpret_cast<const te_gfx_shader*>(original->shaders[0]);
++    if (shader->magic != TE_GFX_SHADER_MAGIC || shader->type != 13 || shader->animation) return nullptr;
++    if (ps2e_text_font_size() != LatinBytes ||
++        ps2e_text_font_read(reinterpret_cast<ps2e_u32>(g_LatinBytes), LatinBytes) != LatinBytes) return nullptr;
++
++    // Identify the exact output of tools/ptbr_menu.py, including the GIF packet and material we skip.
++    // Fixed-size reads only: MemoryStream::Read does not check its end.
++    u32 fingerprint = 2166136261u;
++    for (u8 byte : g_LatinBytes) fingerprint = (fingerprint ^ byte) * 16777619u;
++    if (fingerprint != 0x860C2AD9u) return nullptr;
++    MemoryStream reader;
++    MemoryStream::Construct(&reader, g_LatinBytes, LatinBytes, 0, MemoryStream::FileAlignment);
++    u32 pages, materialId, count, first, magic, version, points;
++    auto& texture = g_LatinTexture;
++    auto& header = texture.texture;
++    reader.Read(&pages, 4, 1);
++    reader.Read(&texture.id, 4, 1);
++    reader.Read(&materialId, 4, 1);
++    reader.Read(&texture.size, 4, 1);
++    reader.Read(&header, sizeof(header), 1);
++    reader.position = reader.begin + LatinImage + LatinPacket + LatinMaterialBytes;
++    reader.Read(&count, 4, 1);
++    reader.Read(&first, 4, 1);
++    reader.Read(g_LatinGlyphs, sizeof(g_LatinGlyphs), 1);
++    reader.Read(&magic, 4, 1);
++    reader.Read(&version, 4, 1);
++    reader.Read(&points, 4, 1);
++    reader.Read(g_Portuguese.codepoints, LatinGlyphs * sizeof(u32), 1);
++    reader.Destroy(DestroyOnly);
++    if (pages != 1 || texture.id != 0x7E42A100 || materialId != 0x7E42B100 || texture.size != LatinPacket + 0x80 ||
++        header.widthPower != 7 || header.heightPower != 8 || header.levels != 1 || header.pixelFormat != 0x13 ||
++        header.uploadFormat != 0 || header.hasAlpha != 1 || header.levelOffsets[0] != 0 ||
++        header.levelWidths[0] != 2 || header.paletteOffset != 128 || count != LatinGlyphs || first != 0 ||
++        magic != FontTableMagic || version != 1 || points != LatinGlyphs) return nullptr;
++    for (u32 i = 0; i < LatinGlyphs; ++i)
++    {
++        const Vector4& glyph = g_LatinGlyphs[i];
++        if (g_Portuguese.codepoints[i] < 0xC0 || g_Portuguese.codepoints[i] > 0xFF || GlyphPage(glyph) != 1 ||
++            !(glyph.x >= 0 && glyph.z > 0 && glyph.x + glyph.z <= 128 * 16 &&
++              glyph.y <= 256 * 16 && glyph.w > 0 && glyph.y >= glyph.w)) return nullptr;
++    }
++
++    // The host records the packet by guest texture address and recreates it when restoring a state.
++    header.transfer = -1;
++    header.hostHandle = 0;
++    header.secondContext = 0;
++    const auto address = reinterpret_cast<ps2e_u32>(&texture);
++    const auto handle = ps2e_gfx2_texture_loaded(address, reinterpret_cast<ps2e_u32>(&header),
++                                                reinterpret_cast<ps2e_u32>(g_LatinBytes + LatinImage), LatinPacket);
++    if (!handle) return nullptr;
++    header.hostHandle = static_cast<u32>(handle);
++    g_LatinShader = *shader;
++    g_LatinShader.textureId = texture.id;
++    g_LatinShader.texture = address;
++    g_LatinShader.fontPage = 0;
++    g_LatinMaterial = *original;
++    g_LatinMaterial.ownsShaders = 0;
++    g_LatinMaterial.shaders[0] = reinterpret_cast<u32>(&g_LatinShader);
++    g_LatinResource.header.id = materialId;
++    g_LatinResource.material = reinterpret_cast<Material*>(&g_LatinMaterial);
++    Font* font = Font::Construct(&g_LatinFont);
++    font->glyphCount = LatinGlyphs;
++    font->glyphs = g_LatinGlyphs;
++    font->pageCount = 1;
++    font->textures[0] = reinterpret_cast<GameTexture*>(&texture);
++    font->materials[0] = &g_LatinResource;
++    g_Portuguese.count = LatinGlyphs;
++    return font;
++}
++
+ // The language's font: a PSF (its pages read into the game's texture and material tables like the game font's), then its
+ // codepoint table. Null when the platform has none or it does not read
+ const Font* LanguageFont()
+ {
+-    if (g_Arabic.tried)
++    PackFont& pack = g_TextMode == te::text::kTextLatin1 ? g_Portuguese : g_Arabic;
++    if (pack.tried)
+     {
+-        return g_Arabic.font;
++        return pack.font;
+     }
+ 
+-    g_Arabic.tried = true;
++    pack.tried = true;
++    if (g_TextMode == te::text::kTextLatin1)
++    {
++        pack.font = PortugueseFont();
++        return pack.font;
++    }
+     s32 size = ps2e_text_font_size();
+     if (size <= 16)
+     {
+@@ -116,20 +215,20 @@ const Font* LanguageFont()
+     stream->ReadU32(&magic);
+     stream->ReadU32(&version);
+     stream->ReadU32(&count);
+-    g_Arabic.count = 0;
++    pack.count = 0;
+     if (magic == FontTableMagic && count == glyphs)
+     {
+         for (u32 i = 0; i < count && i < 256; i++)
+         {
+-            stream->ReadU32(&g_Arabic.codepoints[i]);
++            stream->ReadU32(&pack.codepoints[i]);
+         }
+ 
+-        g_Arabic.count = static_cast<s32>(count < 256 ? count : 256);
++        pack.count = static_cast<s32>(count < 256 ? count : 256);
+     }
+ 
+     reader.Destroy(DestroyOnly);
+-    g_Arabic.font = g_Arabic.count != 0 && font->pageCount != 0 ? font : nullptr;
+-    return g_Arabic.font;
++    pack.font = pack.count != 0 && font->pageCount != 0 ? font : nullptr;
++    return pack.font;
+ }
+ 
+ const Font* g_MetricsFonts[2];
+@@ -141,6 +240,12 @@ f32 GlyphWidth(void*, u8 font, u8 index)
+ 
+ f32 GlyphHeight(void*, u8 font, u8 index)
+ {
++    // The Latin atlas has extra texels above the capital for its accent. Keep the original line spacing.
++    if (font == te::text::kFontPack && g_TextMode == te::text::kTextLatin1)
++    {
++        const Font* game = g_MetricsFonts[te::text::kFontGame];
++        return game->glyphs['a' - game->firstCharacter].w;
++    }
+     return g_MetricsFonts[font]->glyphs[index].w;
+ }
+ 
+@@ -162,11 +267,13 @@ void DrawShaped(Font* game, const Font* language, const TextItem* item, TextPack
+     Vector2 size;
+     size.x = item->scale.x * scale.x;
+     size.y = item->scale.y * scale.y;
+-    te::text::Shape(item->text, &g_Shaped);
+-    te::text::FontTables tables{g_Arabic.codepoints, g_Arabic.count, game->firstCharacter, game->glyphCount};
++    const bool latin1 = g_TextMode == te::text::kTextLatin1;
++    const PackFont& pack = latin1 ? g_Portuguese : g_Arabic;
++    te::text::Shape(item->text, &g_Shaped, latin1);
++    te::text::FontTables tables{pack.codepoints, pack.count, game->firstCharacter, game->glyphCount};
+     te::text::Resolve(&g_Shaped, tables);
+     g_MetricsFonts[te::text::kFontGame] = game;
+-    g_MetricsFonts[te::text::kFontArabic] = language;
++    g_MetricsFonts[te::text::kFontPack] = language;
+     te::text::Metrics metrics{GlyphWidth, GlyphHeight, nullptr, game->glyphs[GameGlyphIndex(game, ' ')].w};
+     te::text::Layout(g_Shaped, metrics, &g_Laid);
+     f32 height = 0.0f;
+@@ -198,7 +305,7 @@ void DrawShaped(Font* game, const Font* language, const TextItem* item, TextPack
+     f32 cornerY = Corner(g_RendererHeight);
+     for (u8 which = 0; which < 2; which++)
+     {
+-        const Font* font = which == te::text::kFontArabic ? language : game;
++        const Font* font = which == te::text::kFontPack ? language : game;
+         for (s32 page = 0; page < font->pageCount; page++)
+         {
+             if (font->materials[page] == nullptr || font->materials[page]->material == nullptr)
+@@ -230,9 +337,11 @@ void DrawShaped(Font* game, const Font* language, const TextItem* item, TextPack
+                     {
+                         te_gfx_text_quad& quad = g_Quads[quads++];
+                         quad.x0 = glyphX;
+-                        quad.y0 = lineY;
++                        const bool accent = latin1 && which == te::text::kFontPack;
++                        // A blank line ("~~") increases laid.height, never the size of the preceding glyph.
++                        quad.y0 = accent ? lineY - (glyph.w - metrics.spaceHeight) * size.y : lineY;
+                         quad.x1 = right;
+-                        quad.y1 = bottom;
++                        quad.y1 = accent ? lineY + metrics.spaceHeight * size.y : bottom;
+                         quad.u0 = glyph.x;
+                         quad.v0 = glyph.y;
+                         quad.u1 = glyph.x + glyph.z;
+@@ -320,7 +429,7 @@ void DrawShaped(Font* game, const Font* language, const TextItem* item, TextPack
+ void Font::Begin()
+ {
+     g_TextMaterial = materials[0] != nullptr ? materials[0]->material : nullptr;
+-    g_RightToLeft = ps2e_text_direction() != 0;
++    g_TextMode = static_cast<u8>(ps2e_text_direction());
+ }
+ 
+ void Font::Draw(const TextItem* item, TextPackets* packets)
+@@ -328,8 +437,20 @@ void Font::Draw(const TextItem* item, TextPackets* packets)
+     // The host's text-draw census: the string this item draws (its quads follow, a page at a time)
+     ps2e_gfx2_text_item(reinterpret_cast<ps2e_u32>(item->text), item->position.x, item->position.y,
+                         static_cast<ps2e_s32>(item->alignment.value));
+-    // A right-to-left language's text (one holding its letters): shaped, drawn with its own font beside this one
+-    if (g_RightToLeft && te::text::HasArabic(item->text))
++    // The American Crash font ends at 0xAC. Only the Portuguese pack supplies the missing accented capitals.
++    bool needsPack = g_TextMode == te::text::kTextArabic && te::text::HasArabic(item->text);
++    if (g_TextMode == te::text::kTextLatin1 && firstCharacter == 32 && glyphCount == 141)
++    {
++        for (const char* p = item->text; p != nullptr && *p != '\0'; ++p)
++        {
++            if (static_cast<u8>(*p) >= 0xC0)
++            {
++                needsPack = true;
++                break;
++            }
++        }
++    }
++    if (needsPack)
+     {
+         if (const Font* language = LanguageFont())
+         {
+@@ -472,7 +593,7 @@ void Platform::Graphics::QueuePlatformTexts(Renderer* renderer, Font* font)
  
          Vector2 place = {line.x, line.y};
          Vector2 size = {line.scale, line.scale};
@@ -806,10 +2537,58 @@ index eaa6d7b04f8ecdc835e5a74276c032f26d266fe3..ebd705a8efbca842a55096e46ae86995
          {
              // with the game's widescreen option on, a line goes where the game puts its own widgets: squeezed towards the
              // screen's edge it is aligned to (its middle for a centred line), and on a picture wider than 16:9 kept in the
+diff --git a/platform/nativeee/wasm/text_shape.cpp b/platform/nativeee/wasm/text_shape.cpp
+index 5f93030b2181ab9075aaea2495948daa7af47847..d72c7b053e0bb4b889876e8eaa17143f41812f23 100644
+--- a/platform/nativeee/wasm/text_shape.cpp
++++ b/platform/nativeee/wasm/text_shape.cpp
+@@ -276,11 +276,11 @@ bool HasArabic(const char* text) {
+     return false;
+ }
+ 
+-void Shape(const char* text, ShapedText* out) {
++void Shape(const char* text, ShapedText* out, bool latin1) {
+     out->count = 0;
+     out->lineCount = 0;
+     out->missing = 0;
+-    out->rtl = HasArabic(text);
++    out->rtl = !latin1 && HasArabic(text);
+     if (!text) return;
+     int pos = 0;
+     // RenderText's walk: a '~' where a line would start is an empty line; a line runs to the next '~' (eaten) or the end
+@@ -299,7 +299,19 @@ void Shape(const char* text, ShapedText* out) {
+         }
+         const int start = pos;
+         while (text[pos] != '\0' && text[pos] != '~') ++pos;
+-        ShapeLine(text, start, pos, out->rtl, out);
++        if (latin1) {
++            // One glyph per byte. In particular, do not decode an accented letter as CP1256, or change the
++            // game's 0xA6 / 0xAC controller icons. Resolve uses the pack only for codepoints it actually has.
++            if (out->lineCount >= kMaxLines) break;
++            const int first = out->count;
++            for (int i = start; i < pos && out->count < kMaxGlyphs; ++i) {
++                const uint8_t ch = uint8_t(text[i]);
++                out->glyphs[out->count++] = {ch, uint16_t(i), ch, kFontGame, kNoGlyph};
++            }
++            out->lines[out->lineCount++] = {first, out->count - first, start, pos, false};
++        } else {
++            ShapeLine(text, start, pos, out->rtl, out);
++        }
+         if (text[pos] == '~') ++pos;
+     }
+ }
 diff --git a/runner/main.cpp b/runner/main.cpp
-index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b805479f0f4f91 100644
+index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..d30514b3b7ca7947bf5a65afca30d76e80ab7b3c 100644
 --- a/runner/main.cpp
 +++ b/runner/main.cpp
+@@ -100,7 +100,7 @@ std::string g_load_now;   // the path the host restores when the fiber yields wi
+ 
+ void Usage() {
+     std::fprintf(stderr, "usage: twinsanityevolved (--iso <image> [--elf-in-iso NAME] [--region-map FILE] | --elf <file>) [--dry-run] [--verify-disc] [--verbose] [--run-seconds N] [--test-trap] [--trace-state]\n"
+-                         "       [--deterministic] [--hz 60|50] [--language <name>|0..7] [--text-language <name>] [--speech-language <name>] [--language-bank N] [--config ps2r.ini|none] [--aspect auto|4:3|16:9|16:10|21:9|32:9] [--frame-rate 30|60|120|144|240|uncapped] [--fps-counter on|off] [--shadows-on-crates on|off] [--mod ID ...] [--mc-dir DIR] [--mods-dir DIR] [--no-sdl-input] [--no-kbm] [--press 0xBUTTONS] [--no-audio] [--skip-movies] [--disc-speed device|console] [--stream-instant]\n"
++                         "       [--deterministic] [--hz 60|50] [--language <name>|0..7] [--text-language <name>] [--speech-language <name>] [--language-bank N] [--config ps2r.ini|none] [--aspect auto|4:3|16:9|16:10|21:9|32:9] [--frame-rate auto|30|60|90|120|144|180|240|uncapped] [--fps-counter on|off] [--shadows-on-crates on|off] [--mod ID ...] [--mc-dir DIR] [--mods-dir DIR] [--no-sdl-input] [--no-kbm] [--press 0xBUTTONS] [--no-audio] [--skip-movies] [--disc-speed device|console] [--stream-instant]\n"
+                          "       [--save-state PATH@BOUNDARY ...] [--load-state PATH] [--stop-at BOUNDARY] [--present-ct16]\n"
+                          "       [--record-pad FILE] [--play-pad FILE] [--pad-script FILE] [--inject-key KEY@FROM-TO ...] [--close-at BOUNDARY]\n"
+                          "       [--harness-out DIR]\n"
 @@ -149,6 +149,12 @@ const char* GuestString(uint32_t address, std::size_t max) {
  
  int main(int argc, char** argv) {
@@ -823,6 +2602,15 @@ index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b80547
  #if defined(__vita__)
      te::vita::Startup(&argc, &argv);
  #endif
+@@ -222,7 +228,7 @@ int main(int argc, char** argv) {
+         }
+         else if (a == "--mod") { std::string v; next(v); mods_on.push_back(v); }   // a built-in mod (level_select, speedrun, infinite_lives) on for this run
+         else if (a == "--aspect") { std::string v; next(v); aspect_override = v; }
+-        else if (a == "--frame-rate") { std::string v; next(v); frame_rate_override = v; }   // the presenter's cadence for this run (30|60|120|144|240|uncapped)   // the display shape for this run (auto|4:3|16:9|16:10|21:9; the judge's arm)   // the settings file read (and written by the Options menu); default <home>/.twinsanityevolved/ps2r.ini, `none` = no file
++        else if (a == "--frame-rate") { std::string v; next(v); frame_rate_override = v; }   // the presenter's cadence for this run (auto|30|60|90|120|144|180|240|uncapped)   // the display shape for this run (auto|4:3|16:9|16:10|21:9; the judge's arm)   // the settings file read (and written by the Options menu); default <home>/.twinsanityevolved/ps2r.ini, `none` = no file
+         else if (a == "--mc-dir") { next(settings.mc_dir); mc_dir_arg = settings.mc_dir; }
+         else if (a == "--mods-dir") next(mods_dir);   // the mods folder for this run (default: <the folder holding ps2r.ini>/mods)
+         else if (a == "--no-sdl-input") settings.sdl_input = false;
 @@ -282,7 +288,10 @@ int main(int argc, char** argv) {
      // no image on the command line: the one named beside the executable (chosen on an earlier start, or written by the
      // launcher); none yet, or that file has moved: the player picks it, and the choice is remembered beside the game
@@ -851,7 +2639,7 @@ index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b80547
 +            display.fullscreen = int(cfg.video.fullscreen);
 +            cfg.video.scale = 2;
 +            cfg.video.texture_filter = ps2r::TextureFilterSel::Bilinear;
-+            cfg.video.frame_rate = ps2r::FrameRateSel::Rate120;
++            cfg.video.frame_rate = ps2r::FrameRateSel::Auto;
 +            display.scale = cfg.video.scale;
 +            display.texture_filter = int(cfg.video.texture_filter);
 +            display.frame_rate = int(cfg.video.frame_rate);
@@ -875,6 +2663,15 @@ index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b80547
                      // the game's rules (game_rules.cpp): the knee slide's steering and explosions while invincible
                      if (ps2r::SettingsFile::GetFromText(text, "game.slide_steering", &v)) {
                          if (v == "fixed" || v == "retail") settings.slide_steering_fixed = v == "fixed";
+@@ -532,7 +567,7 @@ int main(int argc, char** argv) {
+ #else
+             ps2r::ps2e::PresentPacer::Rate rate;
+             if (!ps2r::ps2e::PresentPacer::Parse(frame_rate_override.c_str(), &rate)) {
+-                std::fprintf(stderr, "[twinsanityevolved] --frame-rate: 30|60|120|144|240|uncapped\n");
++                std::fprintf(stderr, "[twinsanityevolved] --frame-rate: auto|30|60|90|120|144|180|240|uncapped\n");
+                 return 2;
+             }
+             display.frame_rate = int(rate);
 @@ -566,8 +601,12 @@ int main(int argc, char** argv) {
      if (!config_path.empty()) {
          ps2r::Config cfg;
@@ -890,6 +2687,17 @@ index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b80547
              ps2r::app::GameFolder::ApplySettings(folders, folder_inputs, cfg.paths.memcards, cfg.paths.mods);
              if (mc_dir_arg.empty()) settings.mc_dir = folders.memcards;
              mods_order = cfg.mods.order;
+@@ -615,6 +654,10 @@ int main(int argc, char** argv) {
+         te::savestate_keys::Install(root, save_slot);
+     }
+     te::mods::ScanFolder(mods_dir);
++#if defined(TE_LOCAL_PACKAGE)
++    if (region.entry && region.entry->serial == std::string("SLUS-20909"))
++        te::startup::OfferBundledLanguage();
++#endif
+     te::mods::SetOrder(mods_order);
+     mods_from_file.insert(mods_from_file.end(), folder_mods_on.begin(), folder_mods_on.end());
+     te::mods::Configure(mods_from_file);
 diff --git a/runner/te_autopilot.cpp b/runner/te_autopilot.cpp
 index a04546cb62c140027aad6c7cf5261489d2b20cf2..be17a816540db8ac07a37a3360d0edbe0e990540 100644
 --- a/runner/te_autopilot.cpp
@@ -966,15 +2774,16 @@ index 71c7cf8a8e343535cfe4ba8aecf1cb7bf0bfc002..5e4abe668f8f51295b72728902b1bc0f
      std::string out, section;
      size_t pos = 0;
 diff --git a/runner/te_startup.h b/runner/te_startup.h
-index d75de254957dde45ac4c53c2cc4a090ff4cb7743..98b75ce5a03733f8bb5221f14a42cc6ff09dc61d 100644
+index d75de254957dde45ac4c53c2cc4a090ff4cb7743..c419ffe8a366881c9debd6b38b84182da4c9a1bc 100644
 --- a/runner/te_startup.h
 +++ b/runner/te_startup.h
-@@ -7,6 +7,11 @@
+@@ -7,6 +7,12 @@
  
  namespace te::startup {
  
 +#if defined(TE_LOCAL_PACKAGE)
 +bool LoadBundledLibraries();
++void OfferBundledLanguage();
 +std::string EmbeddedDisc();
 +#endif
 +
@@ -1048,10 +2857,10 @@ index 0000000000000000000000000000000000000000..88870a15eee5e2c87b5502b4288cae07
 +
 diff --git a/runner/win/portable.cpp b/runner/win/portable.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..dca6e7a9373494aa40e9b5dd11cfc5d976eb19ae
+index 0000000000000000000000000000000000000000..b2b61b38ac63d11e502192b9b9665995cb2d8ca1
 --- /dev/null
 +++ b/runner/win/portable.cpp
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,112 @@
 +// Windows PC. The local build embeds redistributables as RCDATA. Only the
 +// DLLs are cached beside the player's options. The game reads the DVD in place.
 +#ifndef NOMINMAX
@@ -1065,6 +2874,7 @@ index 0000000000000000000000000000000000000000..dca6e7a9373494aa40e9b5dd11cfc5d9
 +#include <fstream>
 +#include <string>
 +#include "te_startup.h"
++#include "te_mods.h"
 +
 +namespace te::startup {
 +namespace {
@@ -1134,6 +2944,20 @@ index 0000000000000000000000000000000000000000..dca6e7a9373494aa40e9b5dd11cfc5d9
 +    }
 +    std::fprintf(stderr, "[pc] SDL2 and FFmpeg loaded from local cache\n");
 +    return true;
++}
++
++// Keep the optional atlas and text bank in the PE. Existing folder packs
++// retain priority. No writes to the player's mods or settings are necessary.
++void OfferBundledLanguage() {
++    const auto read = [](unsigned id) -> std::string {
++        HMODULE exe = GetModuleHandleW(nullptr);
++        HRSRC r = FindResourceW(exe, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
++        if (!r) return {};
++        auto data = static_cast<const char*>(LockResource(LoadResource(exe, r)));
++        return data ? std::string(data, SizeofResource(exe, r)) : std::string{};
++    };
++    const auto manifest = read(301);
++    if (!manifest.empty()) te::mods::AddBundledPortuguese(manifest, read(302), read(303));
 +}
 +
 +std::string EmbeddedDisc() {

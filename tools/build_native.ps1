@@ -1,5 +1,11 @@
-param([string]$Target = "twinsanityevolved", [int]$Jobs = 8, [switch]$Rust, [switch]$Portable)
+param([string]$Target = "twinsanityevolved", [int]$Jobs = 8, [switch]$Rust, [switch]$Portable, [string]$Iso = $env:TWINSANITY_ISO)
 $ErrorActionPreference = 'Stop'
+function Get-NativeFileDigest([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $inputFile = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($sha.ComputeHash($inputFile)) }
+    finally { $inputFile.Dispose(); $sha.Dispose() }
+}
 $base = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $base 'native'
 $build = Join-Path $src 'build-pc'
@@ -21,7 +27,15 @@ if ($Rust) {
     }
 }
 $portableMode = if ($Rust -and $Portable) { 'ON' } else { 'OFF' }
-cmake -S $src -B $build -G Ninja "-DTE_RUST:BOOL=$rustMode" "-DTE_LOCAL_PACKAGE:BOOL=$portableMode" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$src\cmake\rust-local.cmake"
+$languageDir = ''
+if ($Portable -and $Rust -and $Iso) {
+    $langBase = Join-Path $build 'language'
+    $languageDir = Join-Path $langBase 'portuguese'
+    python -B "$PSScriptRoot\ptbr_menu.py" --iso $Iso --out $langBase --refresh-build
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao preparar os menus PT-BR.' }
+    $languageDir = $languageDir.Replace('\','/')
+}
+cmake -S $src -B $build -G Ninja "-DTE_PTBR_DIR:PATH=$languageDir" "-DTE_RUST:BOOL=$rustMode" "-DTE_LOCAL_PACKAGE:BOOL=$portableMode" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$src\cmake\rust-local.cmake"
 if($LASTEXITCODE -ne 0){throw 'Erro na configuração do CMake'}
 cmake --build $build --parallel $Jobs --target $Target
 if($LASTEXITCODE -ne 0){throw 'Erro na compilação'}
@@ -29,7 +43,7 @@ if ($Target -eq 'twinsanityevolved') {
     $dlls = Get-ChildItem -Path "$src\build-tools\SDL2-2.32.10\lib\x64\SDL2.dll","$src\build-tools\ffmpeg-n8.1-latest-win64-lgpl-shared-8.1\bin\*.dll"
     foreach ($dll in $dlls) {
         $dest = Join-Path $build $dll.Name
-        if (!(Test-Path -LiteralPath $dest) -or ((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $dll.FullName).Hash)) {
+        if (!(Test-Path -LiteralPath $dest) -or ((Get-NativeFileDigest $dest) -ne (Get-NativeFileDigest $dll.FullName))) {
             Copy-Item -LiteralPath $dll.FullName -Destination $build
         }
     }

@@ -1,5 +1,5 @@
 """Benchmark the Windows game in the foreground with a real audio device. No external accounts or player saves."""
-import argparse, csv, ctypes as ct, json, math, os, re, statistics, subprocess as sp, time
+import argparse, csv, ctypes as ct, hashlib, json, math, os, re, statistics, subprocess as sp, time
 from ctypes import wintypes as w
 from pathlib import Path
 import psutil
@@ -12,10 +12,27 @@ DATA = BASE / "userdata"
 PAD = ROOT / "analysis/campaign-start/new-game.padlog"
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(4 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def save_report(folder, result):
+    # Keep the last complete snapshot available while the benchmark runs.
+    tmp = folder / "report.json.tmp"
+    tmp.write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
+    tmp.replace(folder / "report.json")
+
+
 def window(pid):
     found = []
     cb = ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     u = ct.WinDLL("user32")
+    u.GetForegroundWindow.restype = w.HWND
+    foreground = u.GetForegroundWindow()
     @cb
     def match(hwnd, unused):
         owner = w.DWORD()
@@ -23,11 +40,33 @@ def window(pid):
         if owner.value == pid and u.IsWindowVisible(w.HWND(hwnd)):
             rect = w.RECT()
             u.GetClientRect(w.HWND(hwnd), ct.byref(rect))
-            if rect.right > 128:
-                found.append([rect.right, rect.bottom, int(hwnd) == u.GetForegroundWindow()])
+            if rect.right > 128 and rect.bottom > 0 and not u.IsIconic(w.HWND(hwnd)):
+                found.append([rect.right, rect.bottom, int(hwnd) == foreground])
         return True
     u.EnumWindows(match, 0)
     return found
+
+
+def live_checks(log, obs):
+    # Sample the game's own visible windows once per poll. Startup and shutdown
+    # with no window should not count as the player switching applications.
+    visible = sum(bool(windows) for _, windows in obs)
+    focused = sum(any(win[2] for win in windows) for _, windows in obs)
+    audio_lines = re.findall(r"audio: device=\d+[^\r\n]*", log)
+    audio = {key: int(value) for key, value in
+             re.findall(r"(\w+)=(\d+)", audio_lines[-1] if audio_lines else "")}
+    audio_active = "audio: device open" in log and all(
+        audio.get(key, 0) > 0 for key in ("device", "frames", "pushed", "pulled"))
+    # The interpolating renderer can log 'with draws 0' even with millions
+    # of submitted draws. Require the window renderer and a real submission.
+    renderer = re.search(r"\[te\.gfx\] renderer started: .*?window [1-9]\d*x[1-9]\d*", log)
+    summaries = re.findall(r"\[te\.gfx\] summary: presents (\d+).*?submitted (\d+)", log)
+    presents, submitted = map(int, summaries[-1]) if summaries else (0, 0)
+    video_active = bool(renderer and visible and presents and submitted)
+    return dict(window_samples=len(obs), visible_samples=visible, focused_samples=focused,
+                focus_ratio=focused / visible if visible else None, audio=audio,
+                audio_active=audio_active, video_active=video_active,
+                presents=presents, submitted_draws=submitted)
 
 
 def metrics(xs, target):
@@ -44,17 +83,27 @@ def metrics(xs, target):
 def presentmon(path, target, warmup, endtrim):
     if not path.exists():
         return {}
-    with path.open(encoding="utf-8-sig") as fh:
-        rows = list(csv.DictReader(fh))
-    if not rows:
+    def number(field):
+        try:
+            value = float(field)
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    with path.open(encoding="utf-8-sig", errors="replace", newline="") as fh:
+        timed = [(number(r.get("TimeInSeconds")), r) for r in csv.DictReader(fh)
+                 if r.get("SwapChainAddress")]
+    timed = [(t, r) for t, r in timed if t is not None]
+    if not timed:
         return {}
     from collections import Counter
-    primary = Counter(r['SwapChainAddress'] for r in rows).most_common(1)[0][0]
-    rows = [r for r in rows if r['SwapChainAddress']==primary]
-    times = [float(r['TimeInSeconds']) for r in rows]
-    rows = [r for t,r in zip(times,rows) if times[0]+warmup <= t <= times[-1]-endtrim]
+    primary = Counter(r["SwapChainAddress"] for _, r in timed).most_common(1)[0][0]
+    timed = [(t, r) for t, r in timed if r["SwapChainAddress"] == primary]
+    start = min(t for t, _ in timed) + warmup
+    stop = max(t for t, _ in timed) - endtrim
+    rows = [r for t, r in timed if start <= t <= stop]
     def samples(k):
-        return [float(r[k]) for r in rows if r.get(k) not in ('NA','','N/A',None) and float(r[k])>0]
+        return [x for r in rows if (x := number(r.get(k))) is not None and x > 0]
     return dict(submit=metrics(samples("msBetweenPresents"), target),
                 displayed=metrics(samples("msBetweenDisplayChange"), target),
                 dropped=sum(r.get("Dropped")=="1" for r in rows),
@@ -62,14 +111,18 @@ def presentmon(path, target, warmup, endtrim):
 
 
 def run(a):
+    if a.begin < 0 or a.frames <= 0 or a.rate <= 0 or not math.isfinite(a.warmup) or a.warmup < 0:
+        raise ValueError("Expected a non-negative begin/warmup and positive frames/rate")
     folder = a.out.resolve()
     folder.mkdir(parents=True, exist_ok=False)
     for sub in ("mc", "mods"):
         (folder/sub).mkdir()
     cfg = a.config.read_text(encoding="utf-8-sig")
+    overrides = {}
     if a.set:
         for item in a.set:
             key, val = item.split("=", 1)
+            overrides[key.strip().lower()] = val.strip()
             cfg = re.sub("(?m)^"+re.escape(key)+r"\s*=.*$", "", cfg)
             cfg += f"\n{key} = {val}\n"
     (folder/"test.ini").write_text(cfg, encoding="utf8")
@@ -84,7 +137,14 @@ def run(a):
                     for s in a.pad.read_text().splitlines() if s[:1].isdigit()}
         if a.begin:
             selected[a.begin+1]=selected[max(k for k in selected if k<=a.begin+1)]
-        (folder/"test.padlog").write_text("# twinsanityevolved padlog v1\n# language-bank=0\n"+
+        # A legacy bank header overrides the INI on replay. Preserve old trials
+        # byte-for-byte unless the caller explicitly requests a language.
+        languages = "# language-bank=0\n"
+        if "game.text_language" in overrides or "game.speech_language" in overrides:
+            text = overrides.get("game.text_language", "english")
+            speech = overrides.get("game.speech_language", "english")
+            languages = f"# text-language={text}\n# speech-language={speech}\n"
+        (folder/"test.padlog").write_text("# twinsanityevolved padlog v1\n"+languages+
             ''.join(f"{k} {v}\n" for k,v in sorted(selected.items()) if k==1 or a.begin<k<=a.begin+a.frames),
             encoding='ascii')
         cmd += ["--play-pad","test.padlog"]
@@ -95,11 +155,24 @@ def run(a):
         if not k.startswith("TE_"):
             raise ValueError(k)
         env[k]=v
+    # Hash exact input bytes (including line endings) before starting the
+    # stopwatch. Capture both source and generated inputs after --set/clipping.
+    result = dict(status="prepared", complete=False, valid=False, cpu=a.cpus,
+                  frames=a.frames, begin=a.begin, config=cfg, command=cmd,
+                  rate=a.rate, warmup=a.warmup, env={k:v for k,v in env.items() if k.startswith("TE_")},
+                  exe_sha256=sha256(Path(cmd[0])), config_sha256=sha256(folder/"test.ini"),
+                  pad_sha256=sha256(folder/"test.padlog") if a.pad else None,
+                  source_config_sha256=sha256(a.config),
+                  source_pad_sha256=sha256(a.pad) if a.pad else None,
+                  state_sha256=sha256(a.save) if a.begin else None)
+    save_report(folder, result)
     t0=time.monotonic()
     mon=None
     obs=[]
     with (folder/"game.log").open("wb") as g, (folder/"capture.log").open("wb") as m:
         game=sp.Popen(cmd, cwd=folder, env=env, stdout=g, stderr=sp.STDOUT, creationflags=sp.CREATE_NO_WINDOW)
+        result.update(status="running", pid=game.pid)
+        save_report(folder, result)
         p=psutil.Process(game.pid)
         if a.cpus:
             p.cpu_affinity(a.cpus)
@@ -115,23 +188,35 @@ def run(a):
         rc=game.wait()
         dur=time.monotonic()-t0
         if mon:
-            mon.wait(timeout=30)
+            try:
+                mon.wait(timeout=30)
+            except sp.TimeoutExpired:
+                result["monitor_timeout"] = True
+                mon.kill()
+                mon.wait()
     log=(folder/"game.log").read_text(encoding="utf-8",errors="replace")
     seen=[ln[:470] for ln in log.splitlines() if any(k in ln for k in
             ("display: aspect","audio: device=","] present=","] ticks:","] clock:","[te.gfx] presenter: frame rate",
              "underflow","underrun","audio: banks","[te.gfx] pace:", "movie: \\FMV"))]
     probes=[s for s in log.splitlines() if s.startswith("[probe] @") and " pos " in s]
-    result=dict(exit=rc,seconds=round(dur,3),complete=f"--stop-at {a.begin+a.frames} reached" in log,
-                cpu=a.cpus, frames=a.frames, begin=a.begin, config=cfg, windows=obs,
-                command=cmd, first=probes[:1],last=probes[-1:],census=seen,monitor_exit=mon.returncode if mon else None)
-    result.update(presentmon(folder/"present.csv",1000/a.rate,a.warmup,.3))
-    (folder/"report.json").write_text(json.dumps(result, indent=2),encoding="utf-8")
+    result.update(status="finished", exit=rc, seconds=round(dur,3),
+                  complete=f"--stop-at {a.begin+a.frames} reached" in log,
+                  windows=obs, first=probes[:1], last=probes[-1:], census=seen,
+                  monitor_exit=mon.returncode if mon else None)
+    result.update(live_checks(log, obs))
+    result["valid"] = rc == 0 and result["complete"] and result["audio_active"] and result["video_active"]
+    try:
+        result.update(presentmon(folder/"present.csv",1000/a.rate,a.warmup,.3))
+    except (OSError, csv.Error) as exc:
+        result["monitor_error"] = str(exc)
+    result["display_measured"] = result["monitor_exit"] == 0 and bool(result.get("displayed"))
+    save_report(folder, result)
     print({k:v for k,v in result.items() if k not in ("windows","command","census","config")},flush=True)
     print(seen[-6:],flush=True)
-    return int(rc!=0 or not result["complete"])
+    return int(not result["valid"])
 
 
-if __name__=="__main__":
+def parser():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("out",type=Path)
     p.add_argument("--exe",type=Path,default=GAME)
@@ -148,4 +233,8 @@ if __name__=="__main__":
     p.add_argument("--env",action="append")
     p.add_argument("--rate",type=int,default=120,help="Reference for interval statistics only")
     p.add_argument("--warmup",type=float,default=2)
-    raise SystemExit(run(p.parse_args()))
+    return p
+
+
+if __name__=="__main__":
+    raise SystemExit(run(parser().parse_args()))

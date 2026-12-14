@@ -4,10 +4,11 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 version = 'final' if '--final' in sys.argv or os.environ.get('TW_FINAL')=='1' else 'reviewed'
-release = "--rc04" in sys.argv or os.environ.get("TW_RELEASE") == "rc04"
+release = next((r for r in ('rc04','rc05') if '--'+r in sys.argv), os.environ.get("TW_RELEASE", ""))
+if release not in ("","rc04","rc05"): raise ValueError(release)
 if release:
     version = 'final'
-folder = root/'analysis/rc04/map' if release else root/f'analysis/native-map-{version}' 
+folder = root/'analysis'/release/'map' if release else root/f'analysis/native-map-{version}'
 import hashlib
 table=root/'analysis/ee-rust/functions.tsv'
 index_sha=hashlib.sha256(table.read_bytes()).hexdigest() if version=='final' else None
@@ -82,7 +83,7 @@ else:
     ida=Path(os.getenv('IDAT',r'C:\Program Files\IDA Professional 9.2\idat.exe'))
     for mode in (['verify'] if '--verify' in sys.argv else ['write','verify']):
         subprocess.run([str(ida),'-A','-L'+str(folder/'ida.log'),'-S"'+str(Path(__file__).resolve())+'"',str(db)],
-                       cwd=root,env={**os.environ,'TW_ANNOTATE':mode,'TW_RELEASE':'rc04' if release else '','TW_FINAL':str(int(version=='final'))},creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+                       cwd=root,env={**os.environ,'TW_ANNOTATE':mode,'TW_RELEASE':release,'TW_FINAL':str(int(version=='final'))},creationflags=subprocess.CREATE_NO_WINDOW,check=True)
     result=json.loads((folder/'annotations-verify.json').read_text())
     assert result==json.loads((folder/'annotations-write.json').read_text())
     print(result)

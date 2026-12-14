@@ -48,7 +48,7 @@ def main():
     ensure(len(pairs)==vu['pairs']==len({r['ee_addr'] for r in pairs}),'pares VU')
     ensure((len(pairs)+vu['framing_words'])*8==len(v),'bytes VU')
     indexed('vu',pairs)
-    folder='rc04/map'
+    folder='rc05/map' if (A/'rc05/map/annotations-verify.json').is_file() else 'rc04/map'
     named=meta(folder+'/annotations-verify.json')
     ensure(named['index']==digest(A/'ee-rust/functions.tsv') and (A/folder/named['database']).exists(),'índice do IDA')
     ensure(named['direct']==len(all_cpu),'ligações IDA')

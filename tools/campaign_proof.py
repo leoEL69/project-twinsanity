@@ -99,6 +99,7 @@ def verify(out, stop, finish, expected_input=None, saves=()):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--padlog", type=Path, help="Arquivo de entradas começando no ciclo 1")
+    p.add_argument("--text-language", choices=("english", "portuguese"), help="Repetir as mesmas entradas na interface escolhida")
     p.add_argument("--stop-at", type=int, required=True)
     p.add_argument("--save-state", action="append", type=int, default=[])
     p.add_argument("--exe", type=Path, default=cs.EXE)
@@ -125,12 +126,19 @@ def main():
         start = time.monotonic()
         print(out, flush=True)
         exe_sha256, source_sha256 = cs.sha256(a.exe), cs.sha256(a.padlog)
-        cs.run(out, pad, a.stop_at, sorted(set(a.save_state)), exe=a.exe.resolve(), iso=None if a.embedded else a.iso.resolve())
+        cs.run(out, pad, a.stop_at, sorted(set(a.save_state)), exe=a.exe.resolve(), iso=None if a.embedded else a.iso.resolve(), text_language=a.text_language)
         elapsed = time.monotonic() - start
         report = verify(out, a.stop_at, a.finish, a.padlog, a.save_state)
         report.update(embedded=a.embedded, exe_sha256=exe_sha256, exe=str(a.exe.resolve()), source=str(a.padlog.resolve()),
                       source_sha256=source_sha256, duration_s=round(elapsed, 3),
                       mode_detail="--config none --deterministic --skip-movies --no-audio --no-kbm --no-sdl-input")
+        if a.text_language:
+            with (out / "stderr.log").open("rb") as f:
+                initial = f.read(100000).decode("utf8", errors="replace")
+            report["text_language"] = a.text_language
+            report["checks"]["language"] = f"-> text {a.text_language} by name:" in initial
+            report["ok"] &= report["checks"]["language"]
+            report["mode_detail"] += f" --text-language {a.text_language} --speech-language english"
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: report.get(key) for key in
                       ("ok", "milestones", "final_events", "prefix", "checks", "missing", "last")}, indent=2))

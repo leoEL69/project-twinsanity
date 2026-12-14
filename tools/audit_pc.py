@@ -91,8 +91,16 @@ def main():
             assert delayed==['SDL2.dll','avcodec-62.dll','avutil-60.dll','swscale-9.dll']
             assert not set(delayed)&set(dlls)
             resources={e.id:[f.id for f in e.directory.entries] for e in exe.DIRECTORY_ENTRY_RESOURCE.entries}
-            assert resources[14]==[101] and len(resources[3])==8 and resources[10]==[201,202,203,204,205]
-            layout.update(icons=len(resources[3]), runtime_resources=resources[10], delayed=delayed)
+            assert resources[14]==[101] and len(resources[3])==8 and resources[10] in ([201,202,203,204,205],[201,202,203,204,205,301,302,303])
+            layout.update(icons=len(resources[3]), runtime_resources=resources[10][:5], delayed=delayed)
+            if 301 in resources[10]:
+                entries=next(e for e in exe.DIRECTORY_ENTRY_RESOURCE.entries if e.id==10)
+                data={r.id:r.directory.entries[0].data.struct for r in entries.directory.entries}
+                layout['pt_br']={}
+                for index,part in enumerate(('mod.json','data/ptbr.bank','data/ptbr.font'),301):
+                    body=exe.get_data(data[index].OffsetToData,data[index].Size)
+                    assert body==(BUILD/'language/portuguese'/part).read_bytes()
+                    layout['pt_br'][part]=hashlib.sha256(body).hexdigest()
     record=dict(sha256=sha(pc),arch='x86_64',rust_objects=48,package=layout,
                 game_functions=len(rows),rust_definitions=len(seen),platform_imports=len(report['imports']),
                 dynamic_libraries=dlls)

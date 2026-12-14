@@ -37,12 +37,17 @@ def controls():
     return pad
 
 
-def run(out, pad, stop, saves=(), state=None, capture=0, extra="", iso=ISO, exe=EXE, plan=None, card=None):
+def run(out, pad, stop, saves=(), state=None, capture=0, extra="", iso=ISO, exe=EXE, plan=None, card=None, text_language=None):
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     for name in ["mc", "mods", "frames"]:
         (out / name).mkdir()
     header = "# twinsanityevolved padlog v1\n# language-bank=0\n"
+    if text_language:
+        if text_language not in ("portuguese", "english"):
+            raise ValueError("Unsupported test language")
+        header = f"# twinsanityevolved padlog v1\n# text-language={text_language}\n# speech-language=english\n"
+        extra += f" --text-language {text_language} --speech-language english"
     (out / "campaign.padlog").write_text(header + "".join(f"{k} {pad[k]}\n" for k in sorted(pad)
                                                             if k <= stop), encoding="ascii")
     env = {k: v for k, v in os.environ.items() if not k.startswith("TE_")}
