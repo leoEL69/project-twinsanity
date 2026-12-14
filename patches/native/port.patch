@@ -961,6 +961,159 @@ index 511c22d87a471f47f1407ac9969b2f8f9c4c1578..7c08b311bb7871a56e32935d441247a5
      // The CT16 dithered scanout (the vertex is the plain scanout's)
      static const char* ScanoutDitherFragment();
      static const char* StencilClearFragment();
+diff --git a/engine/engine/render/backends/gl/gl_vertex_stream.cpp b/engine/engine/render/backends/gl/gl_vertex_stream.cpp
+index 25645bc352f7c5aa73f4f157ebb84f784fce1a06..fd7069ece097257fdec57f33387c7e0dfc6010d2 100644
+--- a/engine/engine/render/backends/gl/gl_vertex_stream.cpp
++++ b/engine/engine/render/backends/gl/gl_vertex_stream.cpp
+@@ -4,6 +4,7 @@
+ #include "engine/platform/host/platform.h"
+ #include PS2R_GL_HEADER
+ 
++#include <chrono>
+ #include <cstddef>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -155,9 +156,19 @@ int GlVertexStream::UploadRaw(const void* verts, size_t bytes, size_t stride) {
+ #if PS2R_HOST_VITA
+     const size_t one_off = vita_orphan_ring_ ? kRingSize : kVitaSliceSize;
+ #else
+-    const size_t one_off = kRingSize;
++    // The drawing thread owns this stream. The old orphaning strategy is kept
++    // as an opt-out and a reference for the frame-interval regression tests.
++    static const char* const mode = std::getenv("TE_VERTEX_RING");
++    static const bool split = !mode || std::strcmp(mode, "legacy") != 0;
++    static const bool subdata = mode && std::strcmp(mode, "subdata") == 0;
++    static const bool trace = std::getenv("TE_VERTEX_TRACE") != nullptr;
++    constexpr size_t half = kRingSize / 2;
++    const size_t one_off = split ? half : kRingSize;
+ #endif
+     if (bytes > one_off) {
++#if !PS2R_HOST_VITA
++        if (fence_) { glDeleteSync(static_cast<GLsync>(fence_)); fence_ = nullptr; }
++#endif
+         if (gpu_lifetime::On()) gpu_lifetime::Buffer(vbo_, 0, gpu_lifetime::Event::Respecify, "the vertex ring given one larger draw");
+         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes), verts, GL_STREAM_DRAW);
+         ready_ = false;
+@@ -178,7 +189,41 @@ int GlVertexStream::UploadRaw(const void* verts, size_t bytes, size_t stride) {
+     }
+     // the next multiple of the stride (32-byte records: the next 32-byte boundary, as before)
+     size_t off = (offset_ + stride - 1) / stride * stride;
+-    if (off + bytes > kRingSize) {
++#if !PS2R_HOST_VITA
++    // A fence seals the half just consumed. Never overlap an unsynchronized
++    // write with an in-flight draw. Only wait for the *other* half, normally
++    // completed several frames ago. On a failed fence use fresh storage.
++    using Clock = std::chrono::steady_clock;
++    Clock::time_point started{}, after_wait{}, after_buffer{};
++    const bool advance = split && off + bytes > (offset_ <= half ? half : kRingSize);
++    const bool boundary = advance || off + bytes > kRingSize;
++    if (trace && boundary) started = Clock::now();
++    bool orphan = false;
++    if (advance) {
++        const bool second = offset_ <= half;
++        const size_t first = second ? (half + stride - 1) / stride * stride : 0;
++        GLsync sealed = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++        if (fence_) {
++            const auto status = glClientWaitSync(static_cast<GLsync>(fence_),
++                                                  GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
++            orphan = status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED;
++            glDeleteSync(static_cast<GLsync>(fence_));
++        }
++        orphan = orphan || !sealed || first + bytes > kRingSize;
++        if (orphan && sealed) { glDeleteSync(sealed); sealed = nullptr; }
++        fence_ = sealed;
++        if (trace) after_wait = Clock::now();
++        if (!orphan) {
++            off = first;
++            ++generation_;
++        }
++    }
++    const bool respecify = orphan || (!split && off + bytes > kRingSize);
++#else
++    const bool respecify = off + bytes > kRingSize;
++    constexpr bool subdata = false;
++#endif
++    if (respecify) {
+ #if !PS2R_HOST_VITA
+         if (fence_) {
+             glClientWaitSync(static_cast<GLsync>(fence_), GL_SYNC_FLUSH_COMMANDS_BIT,
+@@ -186,6 +231,7 @@ int GlVertexStream::UploadRaw(const void* verts, size_t bytes, size_t stride) {
+             glDeleteSync(static_cast<GLsync>(fence_));
+             fence_ = nullptr;
+         }
++        if (trace) after_wait = Clock::now();
+ #endif
+         if (gpu_lifetime::On()) gpu_lifetime::Buffer(vbo_, 0, gpu_lifetime::Event::Respecify, "the vertex ring wrapped");
+         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(kRingSize), nullptr, GL_STREAM_DRAW);
+@@ -194,14 +240,17 @@ int GlVertexStream::UploadRaw(const void* verts, size_t bytes, size_t stride) {
+         Census().ring_respec_bytes += kRingSize;
+         fence_ = nullptr;
+ #if !PS2R_HOST_VITA
+-        fence_ = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++        if (!split) fence_ = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+ #endif
+         off = 0;
+     }
+-    void* p = glMapBufferRange(GL_ARRAY_BUFFER, static_cast<GLintptr>(off),
+-                               static_cast<GLsizeiptr>(bytes),
+-                               GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
+-                                   GL_MAP_FLUSH_EXPLICIT_BIT);
++#if !PS2R_HOST_VITA
++    if (trace && boundary) after_buffer = Clock::now();
++#endif
++    void* p = subdata ? nullptr : glMapBufferRange(GL_ARRAY_BUFFER, static_cast<GLintptr>(off),
++                             static_cast<GLsizeiptr>(bytes),
++                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
++                                 GL_MAP_FLUSH_EXPLICIT_BIT);
+     if (p) {
+         std::memcpy(p, verts, bytes);
+         glFlushMappedBufferRange(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes));
+@@ -210,6 +259,17 @@ int GlVertexStream::UploadRaw(const void* verts, size_t bytes, size_t stride) {
+         glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(off), static_cast<GLsizeiptr>(bytes),
+                         verts);
+     }
++#if !PS2R_HOST_VITA
++    if (trace && boundary) {
++        auto us = [](Clock::duration d) { return static_cast<long long>(
++            std::chrono::duration_cast<std::chrono::microseconds>(d).count()); };
++        const auto end = Clock::now();
++        std::fprintf(stderr, "[vertex-ring] %s generation %llu start_us %lld sync_us %lld buffer_us %lld upload_us %lld\n",
++            orphan ? "fallback" : split ? "reuse" : "legacy", (unsigned long long)generation_,
++            us(started.time_since_epoch()), us(after_wait - started), us(after_buffer - after_wait),
++            us(end - after_buffer));
++    }
++#endif
+     offset_ = off + bytes;
+     return static_cast<int>(off / stride);
+ }
+diff --git a/engine/engine/render/backends/gl/gl_vertex_stream.h b/engine/engine/render/backends/gl/gl_vertex_stream.h
+index a385a64c96a5a6e9a91890db79821a37dd21bc57..3f92f2ca11fd7f0a4d0ef1fbad85a39c4bd3aead 100644
+--- a/engine/engine/render/backends/gl/gl_vertex_stream.h
++++ b/engine/engine/render/backends/gl/gl_vertex_stream.h
+@@ -4,9 +4,9 @@
+ // Per draw the converted vertices are bump-allocated (32-byte aligned) inside one
+ // buffer through glMapBufferRange(WRITE | UNSYNCHRONIZED | FLUSH_EXPLICIT) and the
+ // draw addresses them as a first-vertex index against the attribute layout
+-// configured once at offset 0 with stride 32. On wrap the fence of the previous wrap
+-// is waited on (bounding in-flight generations to one buffer), the storage is
+-// orphaned and a new fence issued. A run of consecutive draws keeps the VAO and
++// configured once at offset 0 with stride 32. Desktop GL seals each 8 MiB half
++// with a fence and waits before reusing it. TE_VERTEX_RING=legacy restores
++// orphaning the whole 16 MiB storage on wrap for comparisons. A run of consecutive draws keeps the VAO and
+ // program bound; EndDrawRun unbinds once at the end of the run (VAO 0, program
+ // 0) so any non-draw GL work starts from the same state.
+ //
+@@ -84,8 +84,8 @@ private:
+     uint32_t vbo_ = 0;
+     size_t offset_ = 0;
+     bool ready_ = false;
+-    void* fence_ = nullptr;      // GLsync of the previous wrap
+-    uint64_t generation_ = 1;    // bumped on every re-specification
++    void* fence_ = nullptr;      // GLsync for the next half to reuse (legacy: previous wrap)
++    uint64_t generation_ = 1;    // bumped on every storage change or half switch
+     bool in_run_ = false;
+ #if PS2R_HOST_VITA
+     bool vita_orphan_ring_ = false;        // TE_VITA_RING_ORPHAN=1: the desktop ring (wrap + orphan)
 diff --git a/game/include/platform/graphics.h b/game/include/platform/graphics.h
 index a03faf1ca18535c89137b784bf412cf3f4a7db8c..0735e72363edb8aaf6b5b70749f72bdc7105c64d 100644
 --- a/game/include/platform/graphics.h

@@ -117,6 +117,24 @@ def run(a):
     folder.mkdir(parents=True, exist_ok=False)
     for sub in ("mc", "mods"):
         (folder/sub).mkdir()
+    # A mid-campaign state expects the autosave slot created at New Game.
+    # Copy only those seven files from the replay, never use the player's card.
+    seed = {}
+    if a.copy_test_card:
+        if not a.begin or not a.save.resolve().is_relative_to((ROOT/"analysis").resolve()):
+            raise ValueError("Use a campaign test state under analysis for --copy-test-card")
+        relative = Path("mc-SLUS-20909/mc0/BESLES-52568")
+        base = a.save.resolve().parent
+        (folder/relative).mkdir(parents=True)
+        for name in ["Bank0.bin","Bank1.bin","Bank2.bin","Bank3.bin","BASLUS-20909","Crash.ico","icon.sys"]:
+            source = base/relative/name
+            if not source.resolve(strict=True).is_relative_to(base) or source.stat().st_size > 1024*1024:
+                raise ValueError("Invalid test card")
+            target = folder/relative/name
+            target.write_bytes(source.read_bytes())
+            seed[name] = sha256(target)
+            if seed[name] != sha256(source):
+                raise ValueError("Test card changed during copy")
     cfg = a.config.read_text(encoding="utf-8-sig")
     overrides = {}
     if a.set:
@@ -158,7 +176,7 @@ def run(a):
     # Hash exact input bytes (including line endings) before starting the
     # stopwatch. Capture both source and generated inputs after --set/clipping.
     result = dict(status="prepared", complete=False, valid=False, cpu=a.cpus,
-                  frames=a.frames, begin=a.begin, config=cfg, command=cmd,
+                  frames=a.frames, begin=a.begin, config=cfg, command=cmd, test_card=seed,
                   rate=a.rate, warmup=a.warmup, env={k:v for k,v in env.items() if k.startswith("TE_")},
                   exe_sha256=sha256(Path(cmd[0])), config_sha256=sha256(folder/"test.ini"),
                   pad_sha256=sha256(folder/"test.padlog") if a.pad else None,
@@ -222,6 +240,8 @@ def parser():
     p.add_argument("--exe",type=Path,default=GAME)
     p.add_argument("--config",type=Path,default=DATA/"ps2r.ini")
     p.add_argument("--iso",type=Path)
+    p.add_argument("--copy-test-card", action="store_true",
+                   help="Seed autosave from the isolated campaign folder beside the test state")
     p.add_argument("--begin",type=int,default=2668)
     p.add_argument("--frames",type=int,default=1080)
     p.add_argument("--save",type=Path,default=DATA/"treino/Praia.ps2st")

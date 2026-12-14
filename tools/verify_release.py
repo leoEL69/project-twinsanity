@@ -99,6 +99,53 @@ def check_live(folder, game_hash, practice_hash):
                 video=measured["video_active"], display_measured=r["display_measured"])
 
 
+def check_slide(rc, game_hash, summary):
+    """Replay the measurements from the raw display and vertex traces."""
+    from bench_live import live_checks, presentmon
+    from check_vertex_trace import analyze
+
+    seed = rc / "slideSeed"
+    state = seed / "at187580.ps2st"
+    source = seed / "mc-SLUS-20909/mc0/BESLES-52568"
+    card = {f.name: sha256(f) for f in source.iterdir() if f.is_file()}
+    if len(card) != 7:
+        return False
+    inputs = []
+    for name, mode in (("slideRefI", "legacy"), ("slideNewI", "reuse")):
+        folder = rc / name
+        report = read(folder / "report.json")
+        log = (folder / "game.log").read_text(encoding="utf-8", errors="replace")
+        live = live_checks(log, report["windows"])
+        timing = analyze(folder, warmup=2, endtrim=.3, top=0)
+        display = presentmon(folder / "present.csv", 1000/120, 2, .3)
+        env = dict(report["env"])
+        selected = env.pop("TE_VERTEX_RING", "reuse")
+        command = [str(EXE), "--config", "test.ini", "--mc-dir", "mc", "--mods-dir", "mods",
+                   "--trace-state", "--trace-player", "30", "--disc-speed", "device",
+                   "--stop-at", "188720", "--load-state", str(state), "--play-pad", "test.padlog"]
+        if not (report["valid"] and report["exit"] == 0 and report["complete"]
+                and report["command"] == command and report["cpu"] is None
+                and report["test_card"] == card and report["exe_sha256"] == game_hash
+                and report["state_sha256"] == sha256(state) and report["source_pad_sha256"] == sha256(PAD)
+                and report["pad_sha256"] == sha256(folder / "test.padlog")
+                and report["config_sha256"] == sha256(folder / "test.ini")
+                and "presenter: frame rate 120 " in log and "(play 60 Hz)" in log
+                and r"gstate 12 chunk levels\ice\slipslide" in log and "-> text portuguese by " in log
+                and live["audio_active"] and live["video_active"] and live["audio"]["ticks"] == 188720
+                and report["display_measured"] and display.get("displayed")
+                and all(report[k] == v for k, v in display.items())
+                and env.get("TE_VERTEX_TRACE") == "1" and selected == mode
+                and timing["matching"] == "full" and set(timing["modes"]) == {mode}
+                and not timing["malformed_trace"] and not timing["malformed_pacing"]):
+            return False
+        inputs.append((report["config_sha256"], report["pad_sha256"], env))
+        stats = timing["selection"]
+        summary[mode] = dict(displayed=display["displayed"], focus_ratio=live["focus_ratio"],
+                             slow_windows=stats["slow_windows"], with_switch=stats["slow_with_event"],
+                             first_upload_ms=stats["matched_events_ms"]["first_upload"])
+    return inputs[0] == inputs[1]
+
+
 def check_sharp(rc, game_hash):
     report = read(rc / "sharp-pt/report.json")
     meta, runs = report["capture"], report["runs"]
@@ -253,6 +300,8 @@ def main():
         check("userdata", lambda: check_userdata(rc))
         check("sharp_pt", lambda: check_sharp(rc, game_hash))
         check("languages", lambda: check_languages(rc, game_hash))
+        result["slide"] = {}
+        check("slide_comparison", lambda: check_slide(rc, game_hash, result["slide"]))
         result["live"] = {}
 
         def live(name):
