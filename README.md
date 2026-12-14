@@ -1,25 +1,12 @@
 # Crash Twinsanity no PC
 
-## Como preparar uma cópia de desenvolvimento
-
-Este repositório contém o código Rust e as ferramentas do projeto. A pasta ``patches/native`` guarda as alterações de código sobre o [TwinsanityEvolved](https://github.com/menaman123/TwinsanityEvolved/tree/fd6840f6d143b9b15036d552f26da3e767810d3f) e os avisos de licença. A ISO, os recursos do jogo, o executável, os cartões, os estados de treino e as provas locais de testes ficam fora do Git. Os resultados de validação descrevem uma instalação local. Alguns testes de regressão precisam de gravações da mesma compilação.
-
-Em um clone novo, com o conjunto de ferramentas descrito em **Conferir e recompilar**, indique o caminho da sua cópia americana em ``TWINSANITY_ISO``. Execute os comandos abaixo a partir da raiz, em PowerShell. O primeiro prepara a revisão do código de origem e aplica o patch. O ícone é gerado localmente a partir do disco.
-
-```powershell
-$env:TWINSANITY_ISO = (Resolve-Path -LiteralPath (Read-Host 'Caminho da ISO americana')).Path
-.\tools\prepare_native.ps1 -Iso $env:TWINSANITY_ISO
-python tools/native_deps.py
-.\native\tools\fetch_toolchain.ps1
-```
-
-Confira a seção **Conferir e recompilar** para gerar o executável em uma pasta nova. Para desenvolver sobre a pasta ``native`` já existente, mantenha as fontes locais e use ``python tools/export_native_patch.py`` para atualizar o patch antes de versionar. Confira a diferença gerada antes do commit.
-
 ## Começar a jogar
 
-Na instalação local, abra **Jogar Nativo.lnk** ou o executável na pasta PC. Na tela de título, pressione **Options** no controle ou **Y** no teclado. Escolha **New Game** e confirme com **X** ou **Espaço**. Para experimentar os controles sem passar pela abertura, use **Praia Nativa.lnk** da pasta de entregas. Esse atalho carrega a praia com um cartão de memória separado.
+Abra **Jogar em PT-BR.lnk** para começar em português ou **Jogar Nativo.lnk** para usar o perfil padrão. Na tela de título, pressione **Options** no controle ou **Y** no teclado. Escolha **Novo Jogo** ou **New Game** e confirme com **X** ou **Espaço**. Para experimentar os controles sem passar pela abertura, use **Praia Nativa.lnk** da pasta de entregas. Esse atalho carrega a praia com um cartão de memória separado.
 
-Os dois atalhos abrem **`PC\Crash Twinsanity.exe`**. A versão instalada inclui os dados da ISO americana fornecida. Você pode jogar sem montar a ISO, instalar o PCSX2 ou fornecer uma BIOS. O texto e as vozes dessa edição estão em inglês.
+Os atalhos abrem **`PC\Crash Twinsanity.exe`**. A versão instalada inclui os dados da ISO americana fornecida. Você pode jogar sem montar a ISO, instalar o PCSX2 ou fornecer uma BIOS. A edição americana tem vozes em inglês. Para alternar os textos, entre em **Options → Game Options → Text Language** ou **Opções → Opções de jogo → Idioma do texto** e use esquerda ou direita. A configuração é salva ao mudar. Consulte o [guia de PT-BR](docs/pt-br.md) para conferir quais menus e mensagens já foram adaptados.
+
+**Jogar em PT-BR** começa em português com as configurações automáticas. **Modo leve** usa escala interna 1× e 60 FPS, sem interpolação. Cada um tem seu próprio arquivo de configuração em `PC\userdata` e usa o cartão da campanha. A escolha de idioma fica salva no respectivo perfil. Para criar esses dois atalhos em uma instalação nova, execute `.\tools\pc_profiles.ps1`.
 
 ### Requisitos
 
@@ -27,13 +14,13 @@ Use Windows x64, um driver de vídeo com OpenGL 4.1 Core e permissão para grava
 
 ### Espaço em disco
 
-| Conjunto | Tamanho na RC04 | Conteúdo |
+| Conjunto | Tamanho na RC05 | Conteúdo |
 |---|---:|---|
 | Arquivo do jogo | 2,23 GB | Executável, imagem americana do disco, ícone e bibliotecas embutidas |
 | Pasta PC para jogar | 2,39 GB | Executável, bibliotecas extraídas, treino, cartão e configurações |
-| Projeto completo | 8,55 GB | Pasta PC, fontes, ferramentas, arquivos extraídos da ISO e testes preservados |
+| Projeto completo | 9,67 GB | Pasta PC, fontes, ferramentas, arquivos extraídos da ISO e testes preservados |
 
-Cada linha inclui a anterior. Os tamanhos estão em GB decimais. O Explorador do Windows pode mostrar cerca de 7,96 GB para o projeto por usar múltiplos de 1.024. Os antigos 460 GB incluíam milhares de estados temporários de testes. Os registros compactados permitem consultar as tentativas sem manter todas as cópias. A ISO de origem no disco D e a cópia de segurança da versão anterior ficam fora dessa conta. O espaço para novas texturas e vídeos dependerá da resolução e da compressão escolhidas.
+Cada linha inclui a anterior. Os tamanhos estão em GB decimais. O Explorador do Windows pode mostrar cerca de 9,01 GB para o projeto por usar múltiplos de 1.024. Os antigos 460 GB incluíam milhares de estados temporários de testes. Os registros compactados permitem consultar as tentativas sem manter todas as cópias. A ISO de origem, a versão anterior e os 19,08 GB de testes e pacotes intermediários movidos para backup ficam fora dessa conta. O backup continua ocupando espaço no mesmo disco do projeto. O espaço para novas texturas e vídeos dependerá da resolução e da compressão escolhidas.
 
 Na primeira abertura, o programa extrai cinco DLLs de SDL2 e FFmpeg em `PC\userdata\runtime\sdl2-ffmpeg81`. Os 113 MB dessas bibliotecas já entram nos 2,39 GB. Reserve espaço adicional para as partidas. Se mover a instalação, leve a pasta **PC** inteira e ajuste os atalhos, que usam caminhos absolutos.
 
@@ -64,13 +51,13 @@ Para conservar o progresso entre versões, use **Save Game** no menu de pausa. F
 | Cartão da campanha | `memcards-SLUS-20909` |
 | Cartão de treino | `treino\memcards-SLUS-20909` |
 | Estado inicial da praia | `treino\Praia.ps2st` |
-| Configurações | `ps2r.ini` e `treino\ps2r.ini` |
+| Configurações | `ps2r.ini`, `bilingue.ini`, `leve.ini` e `treino\ps2r.ini` |
 
 **F5** grava um estado rápido e **F8** restaura o estado do mesmo espaço. Esses arquivos dependem da compilação exata do executável. Se recompilar ou reempacotar o jogo, gere um estado novo para o atalho da praia.
 
 ### Imagem e câmera
 
-O jogo abre em **16:9, tela cheia sem bordas**, com escala interna 2×, filtro bilinear e alvo de 120 apresentações por segundo. A simulação americana continua a 60 Hz. A interpolação cria imagens intermediárias. A taxa efetiva depende da máquina. Se notar artefatos em movimento, experimente 60 quadros por segundo com a interpolação desligada.
+O jogo abre em **16:9, tela cheia sem bordas**, com escala interna 2×, filtro bilinear e taxa automática de apresentação. O teto depende do monitor e da capacidade disponível. Consulte [desempenho](docs/desempenho.md) para entender a diferença entre FPS de imagem e frequência da simulação. A simulação americana continua a 60 Hz. A interpolação cria imagens intermediárias. A taxa efetiva depende da máquina. Se notar artefatos em movimento, experimente 60 quadros por segundo com a interpolação desligada.
 
 Em **Options → Graphic Options**, altere a proporção e o modo de tela. A opção **Widescreen** também atualiza a proporção no INI. O jogo amplia o campo de visão e mantém as proporções da interface e dos filmes. Barras pretas podem aparecer quando o formato do vídeo difere do da tela.
 
@@ -84,7 +71,7 @@ video.aspect = 16:9
 video.fullscreen = borderless
 video.scale = 2
 video.texture_filter = bilinear
-video.frame_rate = 120
+video.frame_rate = auto
 video.interp = on
 ```
 
@@ -92,11 +79,11 @@ Com `off`, a visão acompanha o movimento do analógico direito. Use `on` no eix
 
 ## O que foi validado
 
-A instalação foi testada com o disco lido diretamente do executável. Um processo chegou ao título e outro retomou a praia no ciclo 2.668. Os dois usaram cartões de teste isolados. A RC04 também concluiu as três variantes da cena de entrada em High Seas, incluindo a que antes prendia o jogador na cena.
+A RC05 foi testada com o disco lido diretamente do executável. Um processo chegou ao título e outro retomou a praia no ciclo 2.668. Os dois usaram cartões de teste isolados. A RC04 também concluiu as três variantes da cena de entrada em High Seas, incluindo a que antes prendia o jogador na cena.
 
-O executável instalado percorreu os **23 capítulos em uma partida contínua** desde o título. A gravação selecionou New Game, passou pelos chefes, chegou aos créditos e devolveu o controle no laboratório com 29 vidas. Não houve mortes, reinícios ou restaurações de estado. O teste longo usou comandos gravados, sem desenhar a cena 3D, tocar áudio ou reproduzir vídeos pré-renderizados. Os ensaios de imagem, som e câmera foram separados. O [relatório da campanha](docs/validacao.md) detalha como repetir os testes.
+A RC05 percorreu os **23 capítulos em duas partidas contínuas**, uma em inglês e outra em português. Em cada uma, a gravação selecionou Novo Jogo, passou pelos chefes, chegou aos créditos e devolveu o controle no laboratório com 29 vidas. As duas trajetórias coincidiram nas 517.021 amostras. Nenhuma das duas teve mortes, reinícios ou restaurações de estado. Os testes longos usaram comandos gravados, sem desenhar a cena 3D, tocar áudio ou reproduzir vídeos pré-renderizados. Os ensaios de imagem, som e câmera foram separados. O [relatório da campanha](docs/validacao.md) detalha como repetir os testes.
 
-O jogador relatou oscilações de FPS. O teste curto na praia atingiu média de 119,05 FPS com limite de 120, em janela oculta. A próxima etapa é medir os intervalos entre quadros em tela cheia e corrigir as oscilações. O desempenho na tela física ao longo do jogo continua em avaliação.
+A RC05 controla o instante de apresentação ao monitor. As medições com o som ligado e a imagem em tela cheia estão no [relatório de desempenho](docs/desempenho.md). A atualização também inclui [reconstrução de cor dos filmes](docs/fmv-remaster.md), [filtro de ampliação](docs/sharp-scale.md) e [menus em português](docs/pt-br.md).
 
 Ainda podem ocorrer diferenças de física, cenas e renderização em relação ao PS2. Os testes não demonstram equivalência em todas as rotas, conclusão de todos os colecionáveis ou ganho de desempenho causado pelo Rust. Esta versão é uma base jogável para o [trabalho de remasterização](docs/remaster.md). A revisão artística e a conversão manual completa do código continuam pendentes.
 
@@ -106,7 +93,7 @@ Ainda podem ocorrer diferenças de física, cenas e renderização em relação 
 
 A base jogável vem de [twinsanity-reversed](https://github.com/Smartkin/twinsanity-reversed), incluída no [TwinsanityEvolved](https://github.com/menaman123/TwinsanityEvolved/tree/fd6840f6d143b9b15036d552f26da3e767810d3f). A base comunitária usa a edição europeia e adapta o acesso aos dados da edição americana **SLUS-20909 v2.00**.
 
-Na RC04, a auditoria encontrou **8.733 definições Rust para 8.733 funções do módulo de jogo**, incluindo funções auxiliares e adaptadores. O compilador produziu 48 arquivos de objeto Rust. O módulo faz 241 importações da plataforma. O gerador lê uma representação intermediária WebAssembly de 32 bits e o Rust produz código x86-64. Durante a partida, o módulo usa 32 MiB de memória linear e dispensa um interpretador WebAssembly.
+Na RC05, a auditoria encontrou **8.733 definições Rust para 8.733 funções do módulo de jogo**, incluindo funções auxiliares e adaptadores. O compilador produziu 48 arquivos de objeto Rust. O módulo faz 241 importações da plataforma. O gerador lê uma representação intermediária WebAssembly de 32 bits e o Rust produz código x86-64. Durante a partida, o módulo usa 32 MiB de memória linear e dispensa um interpretador WebAssembly.
 
 A maior parte dessas funções foi traduzida automaticamente e ainda usa nomes de registradores e endereços. O motor NativeEE, a integração com o Windows, o áudio e o vídeo usam C, C++ e bibliotecas nativas. A contagem de 8.733 cobre o módulo gerado para PC.
 
@@ -116,7 +103,7 @@ A maior parte dessas funções foi traduzida automaticamente e ainda usa nomes d
 | Tradução, ponte de chamadas e acesso à memória | `native/rust-game/port.py`, `abi.py`, `prelude.rs` |
 | Fontes comunitárias e integração com a plataforma | `native/game/src`, `native/platform/nativeee`, `native/runner` |
 | Índice de funções geradas | `native/build-pc/rsgen/functions.tsv` |
-| Auditoria da versão instalada | `analysis/rc04/pc-link.json` |
+| Auditoria da versão instalada | `analysis/rc05/pc-link.json` |
 
 A compilação sobrescreve `rsgen/part*.rs`. Para substituir uma rotina por uma função legível, siga os exemplos em `gameplay`, registre a substituição em `GAMEPLAY` no gerador e inclua o arquivo nas dependências do CMake.
 
@@ -124,11 +111,26 @@ A compilação sobrescreve `rsgen/part*.rs`. Para substituir uma rotina por uma 
 
 O projeto preserva o ELF `original/SLUS_209.09` e os recursos extraídos em `original/CRASH6`. A análise direta do código de PS2 identificou 8.692 funções do processador principal, 2.379 funções em 24 módulos IRX e 6.682 pares de instruções vetoriais, incluindo 20 posições zeradas. As funções identificadas do processador principal abrangem 98,35% da seção `.text` do ELF. Esse percentual mede intervalos de código identificados.
 
-O banco do IDA registra 4.205 correspondências verificadas com a base de PC. A tradução americana depende de serviços da plataforma e não executa a campanha sozinha. Consulte `docs/usa.md`, `analysis/us-coverage.json` e `analysis/rc04/map/usa.tsv` para examinar o inventário. Os experimentos em `src` e `examples` usam um projeto Cargo independente.
+O banco do IDA registra 4.205 correspondências verificadas com a base de PC. A tradução americana depende de serviços da plataforma e não executa a campanha sozinha. Consulte `docs/usa.md`, `analysis/us-coverage.json` e `analysis/rc05/map/usa.tsv` para examinar o inventário. Os experimentos em `src` e `examples` usam um projeto Cargo independente.
+
+## Como preparar uma cópia de desenvolvimento
+
+Este repositório contém o código Rust e as ferramentas do projeto. A pasta ``patches/native`` guarda as alterações de código sobre o [TwinsanityEvolved](https://github.com/menaman123/TwinsanityEvolved/tree/fd6840f6d143b9b15036d552f26da3e767810d3f) e os avisos de licença. A ISO, os recursos do jogo, o executável, os cartões, os estados de treino e as provas locais de testes ficam fora do Git. Os resultados de validação descrevem uma instalação local. Alguns testes de regressão precisam de gravações da mesma compilação.
+
+Em um clone novo, com o conjunto de ferramentas descrito em **Conferir e recompilar**, indique o caminho da sua cópia americana em ``TWINSANITY_ISO``. Execute os comandos abaixo a partir da raiz, em PowerShell. O primeiro prepara a revisão do código de origem e aplica o patch. O ícone é gerado localmente a partir do disco.
+
+```powershell
+$env:TWINSANITY_ISO = (Resolve-Path -LiteralPath (Read-Host 'Caminho da ISO americana')).Path
+.\tools\prepare_native.ps1 -Iso $env:TWINSANITY_ISO
+python tools/native_deps.py
+.\native\tools\fetch_toolchain.ps1
+```
+
+Confira a seção **Conferir e recompilar** para gerar o executável em uma pasta nova. Para desenvolver sobre a pasta ``native`` já existente, mantenha as fontes locais e use ``python tools/export_native_patch.py`` para atualizar o patch antes de versionar. Confira a diferença gerada antes do commit.
 
 ## Conferir e recompilar
 
-O SHA-256 do pacote instalado é `4865fc54842de161b5adfb92a458ea05e532894cbce3f26a4b75cd27717b5441`. Para verificar a instalação atual, execute na raiz do projeto **antes de recompilar**. A auditoria compara o pacote com os objetos e o binário em `native/build-pc` e grava `analysis/pc-link.json`.
+O SHA-256 do pacote instalado é `a6489f62674b671327ed3dd21cccea2d00688ea54cc428175e7ab944312d5069`. Para verificar a instalação atual, execute na raiz do projeto **antes de recompilar**. A auditoria compara o pacote com os objetos e o binário em `native/build-pc` e grava `analysis/pc-link.json`.
 
 ```powershell
 Get-FileHash -LiteralPath 'PC\Crash Twinsanity.exe' -Algorithm SHA256
@@ -143,7 +145,7 @@ Para gerar outro pacote, mantenha a ISO americana fornecida. O empacotador verif
 ```powershell
 $iso = $env:TWINSANITY_ISO
 $destino = 'analysis\pacote-' + (Get-Date -Format yyyyMMdd-HHmmss)
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\build_native.ps1 -Rust -Portable
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\build_native.ps1 -Rust -Portable -Iso $iso
 if ($LASTEXITCODE -ne 0) { throw 'A compilação falhou.' }
 python tools/bundle_pc.py --iso $iso "$destino\Crash Twinsanity.exe"
 ```

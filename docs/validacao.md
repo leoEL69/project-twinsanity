@@ -1,10 +1,34 @@
 # Crash Twinsanity • validação do port para PC
 
-**A versão instalada completou os 23 capítulos em uma partida contínua.** O teste partiu do título, selecionou New Game em um cartão vazio, completou a luta final, chegou aos créditos e devolveu o controle no laboratório. O contador passou de 5 para 29 vidas. O registro tem 517.021 amostras do jogador, nenhuma morte, nenhum reinício e nenhuma restauração de estado. As 19 verificações da campanha passaram.
+## RC05 instalada
+
+As duas partidas contínuas passaram pelos 23 capítulos e voltaram ao laboratório depois dos créditos. Uma usou os textos em inglês e a outra em português, ambas com o banco de voz em inglês. O seletor também foi testado pelo menu nos dois sentidos, com fechamento e reabertura para conferir a preferência gravada.
+
+| Medida | EN | PT-BR |
+|---|---:|---:|
+| Critérios atendidos na campanha | 19 de 19 | 20 de 20 |
+| Entradas gravadas | 159.601 | 159.601 |
+| Amostras do jogador | 517.021 | 517.021 |
+| Caminhos de área distintos | 123 | 123 |
+| Transições observadas | 138 | 138 |
+| Vidas no fim da partida | 29 | 29 |
+| Mortes, reinícios e restaurações de estado | 0 | 0 |
+
+O teste em português acrescenta uma verificação de idioma. Os comandos, os 518 blocos de movimento, as mudanças de área e os marcos coincidiram. Em ambas as partidas, Novo Jogo começou no ciclo 2.397, os créditos em 503.617 e o retorno ao laboratório em 517.775. As gravações terminaram no ciclo 518.300. A reprodução usou cartões vazios separados, comandos gravados e o mesmo arquivo de jogo da instalação, verificado por SHA-256.
+
+A campanha foi acelerada com a saída 3D, os vídeos pré-renderizados e a saída de áudio desativados. Os [ensaios em tempo real](desempenho.md) usaram o jogo visível e som ativo em trechos selecionados. Cada uma das 517.021 amostras de movimento também coincidiu com a rota de referência da RC04. A gravação não cobre todos os colecionáveis, espaços de salvamento, finais de cena nem combinações de comandos.
+
+A câmera livre, os ícones de janela e as capturas de menu e praia foram conferidos separadamente. Os testes de tela e proporção passaram em 18 verificações de geometria, 29 de execução e 22 de resultado esperado. Os cartões e as configurações anteriores do jogador mantiveram os mesmos hashes.
+
+Os resultados locais ficam em `analysis/rc05/campanha-en/report.json`, `analysis/rc05/campanha-pt/report.json` e `analysis/rc05/verification.json`. A auditoria final confirmou os 29 critérios da versão. O pacote instalado tem SHA-256 `a6489f62674b671327ed3dd21cccea2d00688ea54cc428175e7ab944312d5069`.
+
+## Referência histórica da RC04
+
+**A RC04 completou os 23 capítulos em uma partida contínua.** O teste partiu do título, selecionou New Game em um cartão vazio, completou a luta final, chegou aos créditos e devolveu o controle no laboratório. O contador passou de 5 para 29 vidas. O registro tem 517.021 amostras do jogador, nenhuma morte, nenhum reinício e nenhuma restauração de estado. As 19 verificações da campanha passaram.
 
 Usei comandos de controle gravados e um cartão de teste isolado. O jogo leu o disco incorporado ao executável. A reprodução não usou comandos para liberar objetivos ou mudar de fase. Para acelerar o teste, desativei o desenho 3D, a saída de áudio e a reprodução de vídeos pré-renderizados. Esse percurso confirma a progressão da história pela rota testada. Ele não cobre todos os colecionáveis, combinações de comandos e cenas, nem serve para medir FPS no monitor.
 
-## Marcos da partida contínua
+### Marcos da partida contínua da RC04
 
 | Evento | Ciclo da simulação |
 |---|---:|
@@ -32,7 +56,7 @@ A prova está em `analysis/rc04/campaign/report.json`. A segunda conferência re
 | `PC\Crash Twinsanity.exe` | `4865fc54842de161b5adfb92a458ea05e532894cbce3f26a4b75cd27717b5441` |
 | `analysis/campaign-start/new-game.padlog` | `17cd08d19abba66d7cabb277fe2e12cb60fc6176c98097033dca0bbe31a108d5` |
 
-## Câmera, apresentação e som na versão instalada
+### Câmera, apresentação e som na RC04
 
 - A câmera livre acompanha o analógico nos dois eixos. Em 30 ciclos na praia, direita e esquerda giraram a visão 42,54° em cada direção. Para cima, a visão subiu 18,79°. Para baixo, desceu 20,99°. O teste usa entradas gravadas. Câmeras dirigidas pelo roteiro têm controles próprios.
 - A projeção 16:9 abre o campo de visão. Os testes de cenário, interface, pausa, logo e abertura passaram em 18 verificações de geometria, 29 de execução e 22 de comportamento esperado. O jogo abre em tela cheia sem bordas, com resolução interna 2× e filtro bilinear. Os filmes mantêm a proporção original e podem mostrar barras. A captura foi feita em uma superfície de teste. Não houve inspeção do monitor físico do jogador.
@@ -43,9 +67,9 @@ A prova está em `analysis/rc04/campaign/report.json`. A segunda conferência re
 
 As evidências ficam em `analysis/rc04/freecam`, `screen`, `visual`, `softlock` e `bench`. Os ensaios de apresentação que usam o estado da praia foram feitos com o executável instalado. Nos testes de diagnóstico e de desempenho, o programa antes de anexar o disco foi conferido byte a byte com a parte executável do pacote.
 
-## FPS na praia
+### Ensaio histórico de FPS na RC04
 
-O jogador percebeu irregularidade na exibição. Essa correção ficou para a próxima etapa. Foram medidos 840 ciclos de uma sequência curta em janela oculta no Ryzen 7 5700X3D com Radeon RX 9060 XT. O ensaio usa saída de áudio virtual, escala 2× e filtro bilinear.
+A irregularidade na exibição motivou a revisão do controle de apresentação na RC05. Foram medidos 840 ciclos de uma sequência curta em janela oculta no Ryzen 7 5700X3D com Radeon RX 9060 XT. O ensaio usa saída de áudio virtual, escala 2× e filtro bilinear.
 
 | Limite | Quadros apresentados por segundo | Lógica por segundo | Tempo de atualização no percentil 99 |
 |---:|---:|---:|---:|
@@ -53,7 +77,7 @@ O jogador percebeu irregularidade na exibição. Essa correção ficou para a pr
 | 120 | 119,05 | 60,00 Hz | 8,11 ms |
 | 144 | 143,06 | 60,01 Hz | 5,95 ms |
 
-A última coluna mede a atualização da lógica. A regularidade entre apresentações precisa ser medida no monitor, inclusive com áudio real, em mudanças de área e nas cenas. A posição final diferiu em aproximadamente 0,12 unidade entre os ensaios de 60 e 120 FPS. O teste curto não explica a causa dessa diferença. Acima de 60 FPS há interpolação. O desempenho de máquinas mais modestas continua em aberto.
+A última coluna mede a atualização da lógica. As medições com o monitor e o áudio real foram feitas na RC05 e aparecem no [relatório de desempenho](desempenho.md). A posição final diferiu em aproximadamente 0,12 unidade entre os ensaios de 60 e 120 FPS. O teste curto não explica a causa dessa diferença. Acima de 60 FPS há interpolação. O desempenho de máquinas mais modestas continua em aberto.
 
 ## Histórico dos testes anteriores às correções
 
@@ -184,7 +208,10 @@ Para repetir a campanha com o executável instalado, escolha um diretório de sa
 ```powershell
 python -B tools/campaign_proof.py --embedded --exe "PC/Crash Twinsanity.exe" --padlog analysis/campaign-start/new-game.padlog --stop-at 518300 --finish return --out analysis/repeticao-01
 python -B tools/verify_release.py --campaign analysis/repeticao-01
+python -B tools/campaign_proof.py --embedded --exe "PC/Crash Twinsanity.exe" --padlog analysis/campaign-start/new-game.padlog --stop-at 518300 --finish return --text-language portuguese --out analysis/repeticao-pt-01
 ```
+
+O verificador com `--campaign` compara o teste em inglês fornecido com a campanha em português registrada em `analysis/rc05/campanha-pt`. Para uma nova comparação, confira os blocos de movimento, as transições e os marcos nos dois relatórios criados pelo comando de campanha.
 
 Para repetir o teste de ícones em uma pasta nova, execute `python -B tools/test_window_icons.py --out analysis/icones-01`. O teste abre uma janela oculta, lê os ícones da janela do próprio jogo e encerra a partida automaticamente.
 

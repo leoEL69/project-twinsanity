@@ -54,4 +54,4 @@ O teste usa Python com NumPy e o Clang e FFmpeg já disponíveis no projeto. O c
 python -B tools/test_fmv_remaster.py --scratch .\analysis\fmv-test --iso $env:TWINSANITY_ISO
 ```
 
-No teste em tempo real, o registro de reprodução deve indicar a ativação nos dois logotipos e na abertura de Novo Jogo. Os vídeos avançam no ritmo da fonte, sem interpolar movimento entre os quadros pré-renderizados. A simulação do jogo permanece a 60 Hz.
+Na RC05, o registro da execução em tempo real confirmou a ativação nos dois logotipos e na abertura de Novo Jogo. A sessão terminou durante o terceiro vídeo. Houve 1.301 quadros decodificados e nenhuma falha de abertura, vídeo pulado ou amostra de silêncio inserida pelo leitor de filmes. Os vídeos avançam no ritmo da fonte, sem interpolar movimento entre os quadros pré-renderizados. A simulação do jogo permanece a 60 Hz.

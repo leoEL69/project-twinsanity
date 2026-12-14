@@ -1,6 +1,6 @@
 # Menus em português do Brasil
 
-Na edição americana **SLUS-20909, versão 2.00**, abra **Options → Game Options → Text Language** e selecione **PT-BR**. Para voltar, escolha **Opções → Opções de jogo → Idioma do texto → EN**. A mudança pelo menu recarrega os textos e, quando a gravação das preferências está ativa, registra a escolha no `ps2r.ini`. O áudio permanece em inglês.
+Na edição americana **SLUS-20909, versão 2.00**, abra **Options → Game Options → Text Language** e selecione **PT-BR**. Para voltar, escolha **Opções → Opções de jogo → Idioma do texto → EN**. A mudança pelo menu recarrega os textos e, quando a gravação das preferências está ativa, registra a escolha no arquivo do perfil atual. Os atalhos Jogar em PT-BR e Modo leve usam preferências separadas e compartilham o cartão da campanha. O áudio permanece em inglês.
 
 Use esquerda ou direita no direcional para alternar. O texto muda imediatamente. Aperte Triângulo duas vezes para voltar ao menu principal. Na próxima abertura, use o mesmo perfil para conservar a escolha.
 

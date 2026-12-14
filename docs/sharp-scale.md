@@ -20,4 +20,10 @@ O primeiro uso em cada dispositivo imprime `[gl] sharp scale` com a resolução 
 
 Como o quadrilátero de apresentação é afim, o fator local é constante em cada eixo. A CPU calcula `s = destino / origem` e `k = 0,70 × min(1, s − 1)` nos eixos com `s ≥ 1`. Com `t` entre dois centros de texel, o fragmento amostra a fase `t + k × t × (1 − t) × (2t − 1)`. A fase preserva os extremos e o ponto médio. Sua derivada fica entre `1 − k` e `1 + k/2`, sem inversão e sem exceder a ampliação local. Cada cor continua dentro do intervalo dos quatro vizinhos, sem pesos negativos. Texturas finas ainda podem parecer mais marcadas durante movimentos lentos.
 
-Em um teste numérico de 851.981 fases, incluindo casos de identidade, o deslocamento máximo foi de 0,06736 texel. A 2×, as fases 0,25 e 0,75 passam a 0,184375 e 0,815625. A medição verifica a expressão matemática. A qualidade visual, a compilação pelo driver e o custo real por quadro exigem a comparação no aplicativo.
+Em um teste numérico de 851.981 fases, incluindo casos de identidade, o deslocamento máximo foi de 0,06736 texel. A 2×, as fases 0,25 e 0,75 passam a 0,184375 e 0,815625. A medição verifica a expressão matemática. A qualidade visual depende da cena.
+
+## Resultado da RC05
+
+O driver aceitou o filtro e o executável instalado gerou duas capturas do mesmo menu em PT-BR e duas da praia em 1920 × 1080. As entradas, as transições de estado e a posição registrada na praia coincidiram entre as execuções. Tomando a imagem bilinear como base, a diferença absoluta média por canal de oito bits foi de 0,092 no menu e 0,108 na praia. O gradiente RMS aumentou 2,29% e 3,91%, respectivamente. Essas medidas descrevem o contraste local. Uma borda mais forte ainda precisa de revisão em movimento.
+
+Para repetir, use `python -B tools/test_sharp_scale.py --out analysis/nitidez-01 --text-language portuguese`. Os resultados de referência estão em `analysis/rc05/sharp-pt/report.json`. A [medição em tela cheia](desempenho.md) inclui o filtro ativo e o restante do jogo. O custo isolado do filtro na GPU ainda não foi medido.
