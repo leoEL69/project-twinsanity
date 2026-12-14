@@ -1,0 +1,12 @@
+# Use stable line endings in generated-source inputs and patches on Windows.
+* text=auto eol=lf
+*.patch text eol=lf -whitespace
+*.rs text eol=lf diff=rust
+*.py text eol=lf diff=python
+*.ps1 text eol=lf
+*.toml text eol=lf
+Cargo.lock text eol=lf
+*.md text eol=lf diff=markdown
+*.cmake text eol=lf
+*.rc.in text eol=lf
+*.def text eol=lf

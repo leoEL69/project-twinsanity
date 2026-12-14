@@ -1,0 +1,1832 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6aa6ae30b09842a84bc00726e94903d30a77198d..9879eead0263dd412351fd560ce1837f412ded90 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -39,6 +39,10 @@ endif()
+ # pads (sceCtrl) and the audio device (sceAudioOut), FFmpeg built for the lane (tools/vita/ffmpeg_vita.sh: the engine's
+ # LGPL recipe cross-compiled), no save states / autopilot /
+ # probe (host-process features), the runner's arguments baked in (ux0:data/twinsanity/), and the eboot packed as a .vpk.
++option(TE_RUST "Windows x64: compile the game module with rust-game/port.py and rustc" OFF)
++if(TE_RUST AND (NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
++    message(FATAL_ERROR "TE_RUST requires a 64-bit Windows build")
++endif()
+ option(TE_VITA "The PlayStation Vita lane: cross-compiled through cmake/vita.toolchain.cmake (the vita-* presets)" OFF)
+ if(TE_VITA AND NOT VITA)
+     message(FATAL_ERROR "TwinsanityEvolved: TE_VITA=ON needs the Vita toolchain -- configure with --preset vita-release (cmake/vita.toolchain.cmake)")
+@@ -287,11 +291,35 @@ add_custom_command(OUTPUT "${TE_GEN}/eabi_dispatch.c" "${TE_GEN}/eabi_adapt.h"
+     COMMAND ${Python3_EXECUTABLE} "${TE_TOOLS}/gen_eabi_dispatch.py" --wasm-objdump "${TE_WABT}/bin/wasm-objdump"
+             --wasm "${TE_WASM}/game.wasm" --module game --out "${TE_GEN}/eabi_dispatch.c" --adapt-header "${TE_GEN}/eabi_adapt.h"
+     DEPENDS "${TE_WASM}/game.wasm" "${TE_TOOLS}/gen_eabi_dispatch.py" COMMENT "gen_eabi_dispatch (+ call-site type adapters)")
+-set_source_files_properties(${TE_W2C_SOURCES} PROPERTIES OBJECT_DEPENDS "${TE_GEN}/eabi_adapt.h")
++# Keep the wasm2c generation and signature fixes in both builds. In Rust mode
++# these C files are inputs to port.py, not translation units in tegame.lib.
++set(TE_MODULE_C ${TE_W2C_SOURCES})
++set(TE_RUST_OBJECTS "")
++if(TE_RUST)
++    set(TE_RUST_SRC "${CMAKE_SOURCE_DIR}/rust-game")
++    set(TE_RUST_GEN "${CMAKE_BINARY_DIR}/rsgen")
++    set(TE_MODULE_C "${TE_RUST_GEN}/glue.c")
++    foreach(i RANGE 0 47)
++        string(REGEX REPLACE "^([0-9])$" "0\\1" part "${i}")
++        list(APPEND TE_RUST_OBJECTS "${TE_RUST_GEN}/part${part}.obj")
++    endforeach()
++    add_custom_command(OUTPUT "${TE_MODULE_C}" ${TE_RUST_OBJECTS}
++        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TE_RUST_GEN}"
++        COMMAND "${Python3_EXECUTABLE}" "${TE_RUST_SRC}/port.py" "${CMAKE_BINARY_DIR}"
++        DEPENDS "${TE_RUST_SRC}/port.py" "${TE_RUST_SRC}/abi.py" "${TE_RUST_SRC}/prelude.rs"
++                "${TE_RUST_SRC}/gameplay/jump.rs" "${TE_RUST_SRC}/gameplay/spin.rs" "${TE_RUST_SRC}/gameplay/air.rs"
++                ${TE_W2C_SOURCES} "${TE_W2C}/game.h" "${TE_W2C}/game-impl.h"
++                "${TE_GEN}/eabi_adapt.h" "${TE_GEN}/eabi_dispatch.c"
++        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
++        COMMENT "rust-game: generate the ABI bridge and compile 48 Rust objects"
++        VERBATIM)
++    set_source_files_properties(${TE_RUST_OBJECTS} PROPERTIES EXTERNAL_OBJECT TRUE)
++endif()
++set_source_files_properties(${TE_MODULE_C} PROPERTIES OBJECT_DEPENDS "${TE_GEN}/eabi_adapt.h")
+ 
+ set(TE_WASM_RT "${TE_WABT}/share/wabt/wasm2c")
+ add_library(tegame STATIC
+-    ${TE_W2C_SOURCES}
++    ${TE_MODULE_C} ${TE_RUST_OBJECTS}
+     "${TE_WASM_RT}/wasm-rt-impl.c"
+     "${TE_WASM_RT}/wasm-rt-mem-impl.c"
+     "${TE_WASM_RT}/wasm-rt-exceptions-impl.c"
+@@ -373,7 +401,7 @@ if(TE_VITA)
+         target_compile_options(tegame PRIVATE -flto -fno-fat-lto-objects)
+     endif()
+ else()
+-    set_source_files_properties(${TE_W2C_SOURCES} PROPERTIES COMPILE_OPTIONS "-O1")   # 39 MB of C: -O1 keeps the build minutes, not hours
++    set_source_files_properties(${TE_MODULE_C} PROPERTIES COMPILE_OPTIONS "-O1")   # 39 MB of C: -O1 keeps the build minutes, not hours
+ endif()
+ add_dependencies(tegame te_seam)
+ if(WIN32)
+@@ -685,6 +713,9 @@ add_executable(twinsanityevolved runner/main.cpp runner/te_env.cpp runner/te_run
+     runner/te_fiber.c ${TE_FIBER_SWITCH} runner/te_game.cpp ${TE_SAVESTATE_RUNNER}
+     runner/te_probe.cpp runner/te_autopilot.cpp runner/te_profile.cpp runner/te_disc_log.cpp runner/te_region.cpp
+     runner/te_cutscenes.cpp)
++if(TE_RUST)
++    set_target_properties(twinsanityevolved PROPERTIES OUTPUT_NAME "TwinsanityRust")
++endif()
+ # the game folder (ps2r.ini beside the game, its memory cards and mods): shared host code the launcher resolves the same way
+ target_sources(twinsanityevolved PRIVATE "${TE_ENGINE}/app/host/game_folder.cpp")
+ set_target_properties(twinsanityevolved PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)   # te_run.c: as tegame (above)
+@@ -771,6 +802,9 @@ if(WIN32)
+     target_link_options(twinsanityevolved PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+     # the first start's Open dialog for the disc image (runner/te_startup.cpp ChooseDiscImage)
+     target_link_libraries(twinsanityevolved PRIVATE comdlg32)
++    if(TE_RUST)
++        include(cmake/portable.cmake)
++    endif()
+ endif()
+ # The coroutine's contract on this host's ABI arm: fixed mapping + guard, enter / yield / finish, callee-saved state
+ # across both directions. No module, no engine: the fiber files alone.
+diff --git a/cmake/portable.cmake b/cmake/portable.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..405d3113f6aea60baf840813f2eb14b57328d8d2
+--- /dev/null
++++ b/cmake/portable.cmake
+@@ -0,0 +1,41 @@
++# Native Windows target. Keep the optional payload out of QA builds.
++enable_language(RC)
++option(TE_LOCAL_PACKAGE "Embed runtime libraries for a portable PC build" OFF)
++set(TE_WIN_PAYLOAD "")
++if(TE_LOCAL_PACKAGE)
++    get_filename_component(TE_AV_LIB_DIR "${FFMPEG_AVCODEC_LIBRARY}" DIRECTORY)
++    get_filename_component(TE_AV_ROOT "${TE_AV_LIB_DIR}" DIRECTORY)
++    get_filename_component(TE_SDL_ROOT "${SDL2_DIR}" DIRECTORY)
++    set(TE_WIN_LIBS "${TE_SDL_ROOT}/lib/x64/SDL2.dll" "${TE_AV_ROOT}/bin/avutil-60.dll"
++                    "${TE_AV_ROOT}/bin/swresample-6.dll" "${TE_AV_ROOT}/bin/avcodec-62.dll"
++                    "${TE_AV_ROOT}/bin/swscale-9.dll")
++    set(TE_RES_INDEX 200)
++    foreach(dll IN LISTS TE_WIN_LIBS)
++        if(NOT EXISTS "${dll}")
++            message(FATAL_ERROR "Missing runtime: ${dll}")
++        endif()
++        math(EXPR TE_RES_INDEX "${TE_RES_INDEX} + 1")
++        string(APPEND TE_WIN_PAYLOAD "${TE_RES_INDEX} RCDATA \"${dll}\"\n")
++    endforeach()
++    target_compile_definitions(twinsanityevolved PRIVATE TE_LOCAL_PACKAGE=1)
++    target_sources(twinsanityevolved PRIVATE runner/win/portable.cpp)
++    target_link_options(twinsanityevolved PRIVATE /DELAYLOAD:SDL2.dll /DELAYLOAD:avcodec-62.dll
++                        /DELAYLOAD:avutil-60.dll /DELAYLOAD:swscale-9.dll)
++    # The GNU import archives in the FFmpeg SDK are long COFF records.
++    # /DELAYLOAD needs short import objects. Regenerate just the used functions.
++    foreach(component avcodec avutil swscale)
++        set(def "${CMAKE_CURRENT_SOURCE_DIR}/runner/win/${component}.def")
++        set(implib "${CMAKE_CURRENT_BINARY_DIR}/delay_${component}.lib")
++        add_custom_command(OUTPUT "${implib}"
++            COMMAND "${CMAKE_AR}" /machine:x64 "/def:${def}" "/out:${implib}"
++            DEPENDS "${def}" VERBATIM)
++        add_custom_target(delay_${component} DEPENDS "${implib}")
++        add_dependencies(twinsanityevolved delay_${component})
++        target_link_libraries(twinsanityevolved PRIVATE "${implib}")
++    endforeach()
++    target_link_libraries(twinsanityevolved PRIVATE delayimp)
++endif()
++configure_file(runner/win/game.rc.in game.rc @ONLY)
++set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game.rc" PROPERTIES
++    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runner/win/UkaUka.ico;${TE_WIN_LIBS}")
++target_sources(twinsanityevolved PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/game.rc")
+diff --git a/cmake/rust-local.cmake b/cmake/rust-local.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..934f9c27f83c90d6547ad9e64a3a3b550b4791f0
+--- /dev/null
++++ b/cmake/rust-local.cmake
+@@ -0,0 +1,16 @@
++# Toolchain portátil do projeto. A instalação do Visual Studio fornece o SDK e o vinculador.
++include_guard(GLOBAL)
++get_filename_component(twroot "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
++set(deps "${twroot}/build-tools")
++set(CMAKE_C_COMPILER "${deps}/llvm/bin/clang-cl.exe")
++set(CMAKE_CXX_COMPILER "${deps}/llvm/bin/clang-cl.exe")
++set(CMAKE_C_COMPILER_LAUNCHER "python;${twroot}/engine/tools/build/clang_cl_shim.py")
++set(CMAKE_CXX_COMPILER_LAUNCHER "${CMAKE_C_COMPILER_LAUNCHER}")
++set(SDL2_DIR "${deps}/SDL2-2.32.10/cmake" CACHE PATH "")
++set(PS2R_GLCOREARB_INCLUDE_DIR "${deps}/include" CACHE PATH "")
++set(ffmpeg "${deps}/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1")
++set(FFMPEG_INCLUDE_DIR "${ffmpeg}/include" CACHE PATH "")
++foreach(component avcodec avutil swscale)
++    string(TOUPPER "${component}" upper)
++    set(FFMPEG_${upper}_LIBRARY "${ffmpeg}/lib/${component}.lib" CACHE FILEPATH "")
++endforeach()
+diff --git a/engine/engine/cdvd/iso_fs.cpp b/engine/engine/cdvd/iso_fs.cpp
+index bde3baff756d03fd79d17a51ecbf80e42dfd5c16..ba3cc9839beafd4ac3039e12d859cc1024baf411 100644
+--- a/engine/engine/cdvd/iso_fs.cpp
++++ b/engine/engine/cdvd/iso_fs.cpp
+@@ -56,6 +56,7 @@ IsoFs::~IsoFs() { Close(); }
+ void IsoFs::Close() {
+     if (fd_ >= 0) ps2r::host::FdClose(fd_);
+     fd_ = -1;
++    image_start_ = 0;
+     image_bytes_ = 0;
+     file_bytes_ = 0;
+     sector_stride_ = kSectorSize;
+@@ -74,13 +75,33 @@ bool IsoFs::Open(const std::string& path, std::string* error) {
+     }
+     const int64_t end = ps2r::host::FdSize(fd_);
+     file_bytes_ = end > 0 ? static_cast<uint64_t>(end) : 0;
++#if defined(_WIN32)
++    // tools/bundle_pc.py: an ISO after the PE image, followed by two LE64 values.
++    // All sector offsets, game file extents, region checks and hashes stay relative to the DVD.
++    uint8_t trailer[32];
++    if (file_bytes_ >= sizeof trailer &&
++        PreadAll(fd_, trailer, sizeof trailer, file_bytes_ - sizeof trailer) == sizeof trailer &&
++        std::memcmp(trailer, "TWINSANITYISO_01", 16) == 0) {
++        const uint64_t start = Le32(trailer + 16) | (uint64_t(Le32(trailer + 20)) << 32);
++        const uint64_t length = Le32(trailer + 24) | (uint64_t(Le32(trailer + 28)) << 32);
++        if (start == 0 || start > file_bytes_ - sizeof trailer ||
++            length != file_bytes_ - sizeof trailer - start ||
++            length < (kPvdSector + 1) * kSectorSize || (length % kSectorSize) != 0) {
++            if (error) *error = "invalid embedded disc bounds";
++            Close();
++            return false;
++        }
++        image_start_ = start;
++        file_bytes_ = length;
++    }
++#endif
+     image_bytes_ = file_bytes_;
+     // Raw (2352) layout: the first sector starts with the 12-byte sync pattern;
+     // byte 15 is the mode (1: user data at +16; 2: Mode 2 Form 1, data at +24).
+     {
+         static const uint8_t kSync[12] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+         uint8_t head[16];
+-        if (file_bytes_ >= kRawSectorSize && PreadAll(fd_, head, 16, 0) == 16 && std::memcmp(head, kSync, 12) == 0) {
++        if (file_bytes_ >= kRawSectorSize && PreadAll(fd_, head, 16, image_start_) == 16 && std::memcmp(head, kSync, 12) == 0) {
+             sector_stride_ = kRawSectorSize;
+             user_offset_ = head[15] == 2 ? 24 : 16;
+             image_bytes_ = (file_bytes_ / kRawSectorSize) * kSectorSize;
+@@ -112,7 +133,7 @@ size_t IsoFs::ReadBytes(uint64_t offset, size_t size, uint8_t* dst) const {
+     const uint64_t avail = image_bytes_ - offset;
+     const size_t n = avail < size ? static_cast<size_t>(avail) : size;
+     if (!RawSectors()) {
+-        return PreadAll(fd_, dst, n, offset);
++        return PreadAll(fd_, dst, n, image_start_ + offset);
+     }
+     // Raw: one positioned read per logical sector, skipping each sector's
+     // header and trailer.
+@@ -123,7 +144,7 @@ size_t IsoFs::ReadBytes(uint64_t offset, size_t size, uint8_t* dst) const {
+         const size_t in_sector = static_cast<size_t>(logical % kSectorSize);
+         const size_t chunk = std::min(n - done, static_cast<size_t>(kSectorSize) - in_sector);
+         const uint64_t raw = lba * sector_stride_ + user_offset_ + in_sector;
+-        const size_t got = PreadAll(fd_, dst + done, chunk, raw);
++        const size_t got = PreadAll(fd_, dst + done, chunk, image_start_ + raw);
+         done += got;
+         if (got != chunk) break;
+     }
+diff --git a/engine/engine/cdvd/iso_fs.h b/engine/engine/cdvd/iso_fs.h
+index 8eae91b5229cd39e613a8b781bce295463464885..ebd965a82dc59ff7180a3503153254e86f5231b0 100644
+--- a/engine/engine/cdvd/iso_fs.h
++++ b/engine/engine/cdvd/iso_fs.h
+@@ -85,6 +85,7 @@ private:
+     static bool IdentifierMatches(const std::string& recorded, const std::string& wanted);
+ 
+     int fd_ = -1;   // the host descriptor (engine/platform/host: positioned 64-bit reads on every target)
++    uint64_t image_start_ = 0;   // local Windows build: logical DVD after the PE image
+     uint64_t image_bytes_ = 0;
+     uint64_t file_bytes_ = 0;
+     uint32_t sector_stride_ = kSectorSize;   // 2048 (plain) or 2352 (raw)
+diff --git a/engine/engine/platform/sdl/window.cpp b/engine/engine/platform/sdl/window.cpp
+index 5ba91dcb48df03dd8184afae28c147a9741aac6a..321beead12c58db97c3296f61ce5dbfc26e1e06a 100644
+--- a/engine/engine/platform/sdl/window.cpp
++++ b/engine/engine/platform/sdl/window.cpp
+@@ -1,7 +1,13 @@
+ // platform/sdl/window.cpp -- Window implementation.
+ #include "engine/platform/sdl/window.h"
+ 
++#if defined(_WIN32) && !defined(NOMINMAX)
++#define NOMINMAX
++#endif
+ #include <SDL.h>
++#if defined(_WIN32)
++#include <SDL_syswm.h>
++#endif
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -110,6 +116,21 @@ bool Window::Create(bool headless, int w, int h, const char* title) {
+         std::fprintf(stderr, "[sdl] SDL_CreateWindow failed: %s\n", SDL_GetError());
+         return false;
+     }
++#if defined(_WIN32)
++    // Use the same group icon as Explorer, at the system's title and taskbar sizes.
++    SDL_SysWMinfo wm{};
++    SDL_VERSION(&wm.version);
++    if (SDL_GetWindowWMInfo(window_, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) {
++        for (int big = 0; big != 2; ++big) {
++            const int cx = GetSystemMetrics(big ? SM_CXICON : SM_CXSMICON);
++            const int cy = GetSystemMetrics(big ? SM_CYICON : SM_CYSMICON);
++            HANDLE ico = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101),
++                                    IMAGE_ICON, cx, cy, LR_SHARED);
++            if (ico) SendMessageW(wm.info.win.window, WM_SETICON, big ? ICON_BIG : ICON_SMALL,
++                                  reinterpret_cast<LPARAM>(ico));
++        }
++    }
++#endif
+ #if !PS2R_HOST_VITA
+     if (!headless) {
+         // the real frame measured: the client refitted to it, the whole window centred on the usable area
+diff --git a/game/include/platform/graphics.h b/game/include/platform/graphics.h
+index a03faf1ca18535c89137b784bf412cf3f4a7db8c..0735e72363edb8aaf6b5b70749f72bdc7105c64d 100644
+--- a/game/include/platform/graphics.h
++++ b/game/include/platform/graphics.h
+@@ -69,6 +69,9 @@ u32 DisplaySettingChoices(u32 setting);
+ void DisplaySettingChoiceLabel(u32 setting, u32 choice, char* out, u32 size);
+ u32 DisplaySettingValue(u32 setting);
+ void SetDisplaySetting(u32 setting, u32 choice);
++// 0 leaves the TV choice to the PS2 save. Otherwise the host owns this setting:
++// 1 draws for a 4:3 display, 2 for 16:9, larger values for the shapes below.
++u32 DisplayAspectMode();
+ // TwinsanityEvolved: the shape, width over height, that the game's widescreen option draws for when the platform shows the
+ // picture at a wide shape other than a 16:9 TV's: the projection and the culling frustum (more of the world at the sides), the
+ // menus' and the HUD's squeeze and the movies' picture; wider than 16:9, the menus and the HUD keep the 16:9 layout in the
+diff --git a/game/include/platform/system.h b/game/include/platform/system.h
+index e3cc9c4ff4e2e0b85c6597514b1aba8e9067fee0..65581a7967ba3a5222dd33a79bb097165ddd6959 100644
+--- a/game/include/platform/system.h
++++ b/game/include/platform/system.h
+@@ -104,6 +104,9 @@ u32 InfiniteLives();
+ // half a frame leaves as it is. The platform answers its setting (on unless the player chose retail's, and retail's while the
+ // speedrun mod is on); the PS2: 0
+ u32 SlideSteeringFixed();
++// Bit 0 selects a direct horizontal free camera and bit 1 a direct vertical camera.
++// The PS2 returns zero.
++u32 DirectCameraAxes();
+ // TwinsanityEvolved: whether an invincible character is spared an explosion (1) or not (0, retail: a hit of 50 or more goes
+ // through the invincibility, and the crates' explosions are 100) -- the classic games' Aku Aku, the player's setting. The PS2: 0
+ u32 InvincibleToExplosions();
+diff --git a/game/src/game/characterlook.cpp b/game/src/game/characterlook.cpp
+index b3fe7821028a81fcc9be2112e6316bd4cfb02870..7d01724b935b92195c0858317991b156f34fcd72 100644
+--- a/game/src/game/characterlook.cpp
++++ b/game/src/game/characterlook.cpp
+@@ -280,7 +280,9 @@ LookController* LookController::Construct(LookController* look, CharacterAgent*
+     look->yawMax = 1.0f;
+     look->Reset();
+     look->carryPitchMax = look->pitchMax + look->pitchMax;
+-    // Retail bug: restSeconds is left as the heap had it, so a new look relaxes for that long when it's above 0
++    // The retail constructor left this timer uninitialized. A stale positive
++    // value can keep the Mecha's aiming joints detached for the entire fight.
++    look->restSeconds = 0.0f;
+     return look;
+ }
+ 
+diff --git a/game/src/game/chunkscenery.cpp b/game/src/game/chunkscenery.cpp
+index 413d747015006f424dfe1cb22380282b4c89e2c1..546c3786b7fa912629a91dc4a7e6bf8e8a78d8c1 100644
+--- a/game/src/game/chunkscenery.cpp
++++ b/game/src/game/chunkscenery.cpp
+@@ -14,9 +14,11 @@
+ #include "game/objects.h"
+ #include "game/physics.h"
+ #include "game/place.h"
++#include "game/player.h"
+ #include "game/shadows.h"
+ #include "game/stream.h"
+ #include "game/string.h"
++#include "game/vehicles.h"
+ #include "game/view.h"
+ #include "platform/graphics.h"
+ 
+@@ -117,6 +119,58 @@ SceneryCell* CellOfInstance(SceneryCell* root, InstanceContext* instance, const
+     return CallVirtual<SceneryCell*>(root, root->vtable, SceneryCell::SlotCellOf, instance, matrix);
+ }
+ 
++// Keep the eight-character room names in the code. Loading a pre-fix state restores all of RAM, including .rodata.
++constexpr u64 RoomName8(const char* name)
++{
++    u64 value = 0;
++    for (u32 i = 0; i < 8; ++i)
++    {
++        value = (value << 8) | static_cast<u8>(name[i]);
++    }
++    return value;
++}
++
++bool HasRoomName(const String& path, u64 name)
++{
++    return path.string != nullptr && path.length >= 9 && path.string[path.length - 9] == '\\' &&
++           RoomName8(path.string + path.length - 8) == name;
++}
++
++// At the end of the grind Cortex's box can leave its scenery cell on the very frame the board crosses the load wall.
++// Moving him only between local cells loses the crossing: the next frame already places him in the new coordinates.
++bool SkatePassengerAtExit(InstanceContext* instance)
++{
++    constexpr u64 grind = RoomName8("l05grind");
++    constexpr u64 brawl = RoomName8("l05brawl");
++    ChunkData* from = instance->chunk;
++    if (!instance->flags.movesBetweenChunks || from == nullptr || !HasRoomName(from->path, grind) ||
++        g_PlayerCharacter == nullptr)
++    {
++        return false;
++    }
++
++    Vehicle* board = g_PlayerCharacter->vehicle;
++    if (board == nullptr || board->vtable != g_HumiliskateVehicleVTable || !board->bits.drives ||
++        board->other == nullptr || board->other->instance != instance)
++    {
++        return false;
++    }
++
++    InstanceContext* driver = g_PlayerCharacter->instance;
++    for (ChunkLinkData* link = from->links; driver != nullptr && link != nullptr; link = link->next)
++    {
++        ChunkData* to = link->linkedData;
++        if (link->flags.keep > 1 && link->flags.linkedRm2Loaded && link->loadWall != nullptr &&
++            to != nullptr && to->instances != nullptr && HasRoomName(to->path, brawl) &&
++            LinkTakesInstance(link, instance) &&
++            (driver->chunk == to || (driver->chunk == from && LinkTakesInstance(link, driver))))
++        {
++            return true;
++        }
++    }
++    return false;
++}
++
+ InstanceContext** MakeCells(ChunkData* chunk)
+ {
+     if (chunk->instanceCells == nullptr)
+@@ -692,7 +746,7 @@ ChunkData* UpdateCollisionCell(ObjectCollision* collision, InstanceContext* inst
+         // Without a root the vtable is read at address 0x44 (retail)
+         SceneryCell* volatile owner = root;
+         SceneryCell* cell = CellOfInstance(owner, instance, nullptr);
+-        if (cell != nullptr)
++        if (cell != nullptr && !SkatePassengerAtExit(instance))
+         {
+             return MoveToCell(collision, instance, cell);
+         }
+diff --git a/game/src/game/followrig.cpp b/game/src/game/followrig.cpp
+index 25700b9a5fe66b0ca0ff6bec83d6e1b942bba538..f3816f003d4a7e10509c3622a11405d6b80809b0 100644
+--- a/game/src/game/followrig.cpp
++++ b/game/src/game/followrig.cpp
+@@ -11,6 +11,7 @@
+ #include "game/properties.h"
+ #include "game/reference.h"
+ #include "game/vehicles.h"
++#include "platform/system.h"
+ 
+ EABI_EXPORT(FUN_00142af8, &FollowCameraRig::RollerbrawlYaw);
+ EABI_EXPORT(FUN_0015e330, &FollowCameraRig::RollerbrawlFrame);
+@@ -263,8 +264,11 @@ void FollowCameraRig::Frame(TimeClock*, CharacterAgent* character)
+     positioner.probeFloor = character->groundPoint.y;
+     if (positioner.bits.alwaysTakesValues == 0)
+     {
+-        positioner.pitch.input = axes[AxisLookY];
+-        positioner.yaw.input = -axes[AxisLookX];
++        // Change only the orbit controls. LookStick still exposes the raw
++        // axes for character animation, and aiming uses its original mapping.
++        const u32 direct = Platform::System::DirectCameraAxes();
++        positioner.pitch.input = (direct & 2) != 0 ? -axes[AxisLookY] : axes[AxisLookY];
++        positioner.yaw.input = (direct & 1) != 0 ? axes[AxisLookX] : -axes[AxisLookX];
+         positioner.distance.input = -axes[AxisZoom];
+     }
+     else
+diff --git a/game/src/game/movie.cpp b/game/src/game/movie.cpp
+index 2f255f3105c49ba31bf1e043f55ebc1f4b1e8c67..f598631c7fa11e46d2329c1bc791eed631b10009 100644
+--- a/game/src/game/movie.cpp
++++ b/game/src/game/movie.cpp
+@@ -232,7 +232,24 @@ void MoviePlayer::Draw()
+     Platform::Movie::Area area = {0, 0, static_cast<s32>(screenWidth), static_cast<s32>(screenHeight)};
+     bool widescreen = flags.widescreen != 0;
+     f32 tv = TvAspect();
+-    if (g_WidescreenTv != 0 && tv != WideAspect)
++    const bool fitSource = Platform::Graphics::DisplayAspectMode() != 0;
++    if (fitSource)
++    {
++        // The encoded pixels are anamorphic. The flag identifies the display shape.
++        // Round to whole raster pixels before centering the complete picture.
++        const f32 picture = widescreen ? WideAspect : NarrowAspect;
++        if (picture < tv)
++        {
++            area.width = static_cast<s32>(widthLevel * (picture / tv) + 0.5f);
++            area.x = (static_cast<s32>(screenWidth) - area.width) / 2;
++        }
++        else if (picture > tv)
++        {
++            area.height = static_cast<s32>(heightLevel * (tv / picture) + 0.5f);
++            area.y = (static_cast<s32>(screenHeight) - area.height) / 2;
++        }
++    }
++    else if (g_WidescreenTv != 0 && tv != WideAspect)
+     {
+         // TwinsanityEvolved: on another wide shape (16:10, 21:9, 32:9) the movie keeps its own in the middle: as much of the
+         // width as it is narrower than the picture, or of the height as it is wider
+@@ -265,7 +282,7 @@ void MoviePlayer::Draw()
+     }
+ 
+     // A picture higher than the screen loses as many rows at its top as at its bottom
+-    u32 skippedRows = screenHeight < static_cast<u32>(height) ? (height - screenHeight) >> 1 : 0;
++    u32 skippedRows = !fitSource && screenHeight < static_cast<u32>(height) ? (height - screenHeight) >> 1 : 0;
+     Platform::Movie::Draw(PlatformPlayer(), area, width, height, skippedRows);
+ }
+ 
+diff --git a/game/src/game/olegpages.cpp b/game/src/game/olegpages.cpp
+index e8050deebc4ddffdabf24fe1bd1eb0b0671bc5bf..12c4b58348ddf7c45441990d221ab6a4312f6c36 100644
+--- a/game/src/game/olegpages.cpp
++++ b/game/src/game/olegpages.cpp
+@@ -830,7 +830,7 @@ static void SyncDisplaySettingRows(MenuPage* page, u32 player)
+ 
+ void GraphicsOptionsPage::Entered(u32 player, u32)
+ {
+-    Find(WidescreenItem)->SetFlag(player, g_WidescreenTv);
++    Find(WidescreenItem)->SetFlag(player, static_cast<u8>(TvAspect() != NarrowAspect));
+     // TwinsanityEvolved: the platform rows show the platform's choices
+     SyncDisplaySettingRows(this, player);
+ }
+@@ -839,7 +839,18 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
+ {
+     u8 widescreen;
+     Find(WidescreenItem)->GetFlag(player, &widescreen);
+-    g_WidescreenTv = widescreen;
++    const u32 mode = Platform::Graphics::DisplayAspectMode();
++    if (mode == 0)
++    {
++        g_WidescreenTv = widescreen;
++    }
++    else if ((widescreen != 0) != (mode >= 2))
++    {
++        // The PC aspect row and the original on/off switch control the same
++        // display. Keep the PS2 save byte intact, even after loading a save.
++        Platform::Graphics::SetDisplaySetting(0, widescreen != 0 ? 2 : 1);
++        SyncDisplaySettingRows(this, player);
++    }
+     // TwinsanityEvolved: a stepped platform row is applied at once (the platform keeps it)
+     u32 settings = Platform::Graphics::DisplaySettingCount();
+     for (u32 setting = 0; setting < settings && setting < DisplaySettingsMax; setting++)
+@@ -859,6 +870,10 @@ void GraphicsOptionsPage::Frame(u32 player, MenuInput*, MenuSounds*)
+             SyncDisplaySettingRows(this, player);
+         }
+     }
++    if (mode != 0)
++    {
++        Find(WidescreenItem)->SetFlag(player, static_cast<u8>(TvAspect() != NarrowAspect));
++    }
+ }
+ 
+ SoundOptionsPage* SoundOptionsPage::Construct(SoundOptionsPage* page, MenuPage* parent)
+diff --git a/game/src/game/particles2d.cpp b/game/src/game/particles2d.cpp
+index 3095c5cda2def0cb80c4bb8c15e84b167dd8d449..9221d2f712cf2da74b4209e4f0c174b44dd3f5f0 100644
+--- a/game/src/game/particles2d.cpp
++++ b/game/src/game/particles2d.cpp
+@@ -93,7 +93,7 @@ f32 SampleFloats(const FloatCurve* curve, f32 t)
+ 
+ f32 ScreenAspect()
+ {
+-    return g_WidescreenTv != 0 ? WideAspect : NarrowAspect;
++    return TvAspect() != NarrowAspect ? WideAspect : NarrowAspect;
+ }
+ 
+ // A particle's matrix: its size (by the curve of its age), its turn, its place, then the widget's. The plain emitter widens its x by
+@@ -150,7 +150,7 @@ void ParticleMatrix(const Emitter2D* emitter, bool radial, const Vector4* partic
+ f32 ParticleAcross()
+ {
+     f32 tv = TvAspect();
+-    return g_WidescreenTv != 0 && tv != WideAspect ? WideAspect / tv : 1.0f;
++    return tv != NarrowAspect && tv != WideAspect ? WideAspect / tv : 1.0f;
+ }
+ 
+ // Half the distance between the places, times the spread
+diff --git a/game/src/game/renderer.cpp b/game/src/game/renderer.cpp
+index 4816e3ff62a264951975695a79f9d5cc815ab423..97853450a87d14a07eb4aba4e93ce58fd34867cf 100644
+--- a/game/src/game/renderer.cpp
++++ b/game/src/game/renderer.cpp
+@@ -24,29 +24,24 @@ constexpr f32 InverseNarrowAspect = 0.75f;
+ // The frame's middle across, in fractions of its width
+ constexpr f32 ScreenMiddle = 0.5f;
+ 
+-// TwinsanityEvolved: the platform's widescreen shape where it is not a 16:9 TV's (0 otherwise), asked with the option on
+-f32 OtherWideAspect()
++// Keep the compiler's two retail products. Multiplying 16:9 by 0.75 at run time
++// under the EE's rounding toward zero loses one bit.
++f32 SqueezeFor(f32 aspect)
+ {
+-    return g_WidescreenTv != 0 ? Platform::Graphics::WidescreenAspect() : 0.0f;
+-}
+-
+-// What the TV's shape squeezes horizontal places and sizes by. The game's own two shapes take the products the compiler makes
+-// when the game is built, as the retail code always has (made as the game runs, under the EE's rounding toward zero, 16:9's
+-// would come out one bit smaller); another wide shape, `other`, is multiplied as the game runs
+-f32 SqueezeFor(f32 other)
+-{
+-    if (other > 0.0f)
++    if (aspect == NarrowAspect)
+     {
+-        return other * InverseNarrowAspect;
++        return NarrowAspect * InverseNarrowAspect;
++    }
++    if (aspect == WideAspect)
++    {
++        return WideAspect * InverseNarrowAspect;
+     }
+-
+-    f32 aspect = g_WidescreenTv != 0 ? WideAspect : NarrowAspect;
+     return aspect * InverseNarrowAspect;
+ }
+ 
+ f32 ScreenSqueeze()
+ {
+-    return SqueezeFor(OtherWideAspect());
++    return SqueezeFor(TvAspect());
+ }
+ 
+ void ToPixels(Vector2* value)
+@@ -89,13 +84,14 @@ void ForEachRenderer(GameRendererController* controller, Visit visit)
+ 
+ f32 TvAspect()
+ {
+-    f32 other = OtherWideAspect();
+-    if (other > 0.0f)
++    const u32 mode = Platform::Graphics::DisplayAspectMode();
++    const bool wide = mode == 0 ? g_WidescreenTv != 0 : mode >= 2;
++    if (!wide)
+     {
+-        return other;
++        return NarrowAspect;
+     }
+-
+-    return g_WidescreenTv != 0 ? WideAspect : NarrowAspect;
++    const f32 other = mode == 2 ? 0.0f : Platform::Graphics::WidescreenAspect();
++    return other > 0.0f ? other : WideAspect;
+ }
+ 
+ extern "C"
+@@ -519,7 +515,7 @@ extern "C" void SetUpFrame(RenderTargetDescription* target, u32 clearColor, u32
+ 
+ extern "C" void FitPlaceToScreen(u32 inPixels, const Vector2* anchor, Vector2* place)
+ {
+-    f32 other = OtherWideAspect();
++    f32 other = TvAspect();
+     f32 centre = anchor->x;
+     f32 at = centre;
+     if (other > WideAspect)
+diff --git a/game/src/game/sound.cpp b/game/src/game/sound.cpp
+index dc35506ee5cf81ca19952711254958fd6650664b..1563d19a374923015d7ad1d70bcde9e019da1e61 100644
+--- a/game/src/game/sound.cpp
++++ b/game/src/game/sound.cpp
+@@ -349,7 +349,11 @@ extern "C"
+         voice->volume = volume;
+         voice->pitchScale = pitchScale;
+         voice->bits.use = SoundVoice::UseNone;
+-        f32 level = 0.0f < volume ? volume : 1.0f;
++        // Non-positional voices use fixed gain on PC. A script requesting 2.5
++        // (Tiki Mon attack 4) otherwise wraps into the SPU sweep bit, which the
++        // software mixer rejects as a negative value. Keep the legacy fallback
++        // for zero and leave the separate positional / phase paths alone.
++        f32 level = 0.0f < volume && volume < 1.0f ? volume : 1.0f;
+         s32 scaled = static_cast<s32>(level * VoiceVolumeScale);
+         voice->right = scaled;
+         voice->left = scaled;
+diff --git a/game/src/game/widgeteffects.cpp b/game/src/game/widgeteffects.cpp
+index 400c7209dfe786f0d4d8c41f90da94155da7adbf..bbb1f1b46615956f351eeb38d941c945dd104e85 100644
+--- a/game/src/game/widgeteffects.cpp
++++ b/game/src/game/widgeteffects.cpp
+@@ -47,7 +47,7 @@ void DestroyEffect(WidgetEffect* effect, u32 flags)
+ 
+ f32 SlideDistance()
+ {
+-    return g_WidescreenTv != 0 ? SlideWide : SlideNarrow;
++    return TvAspect() != NarrowAspect ? SlideWide : SlideNarrow;
+ }
+ 
+ void Turned(s32 angle, Matrix4x4* matrix)
+diff --git a/game/src/platform/ps2/graphics.cpp b/game/src/platform/ps2/graphics.cpp
+index 2fbd4c325a89d78a2f896c06e9f744b71823fcba..0a1f0e00a79004229592632aa465f2873fefc081 100644
+--- a/game/src/platform/ps2/graphics.cpp
++++ b/game/src/platform/ps2/graphics.cpp
+@@ -777,6 +777,11 @@ void Platform::Graphics::SetDisplaySetting(u32, u32)
+ {
+ }
+ 
++u32 Platform::Graphics::DisplayAspectMode()
++{
++    return 0;
++}
++
+ // The PS2's widescreen option draws for a 16:9 TV
+ f32 Platform::Graphics::WidescreenAspect()
+ {
+diff --git a/game/src/platform/ps2/system.cpp b/game/src/platform/ps2/system.cpp
+index b085c2193611fc399d9aa58edebf75604770a7c3..ad29d5c82084fc361df4fa2dce26ee4bb207b94f 100644
+--- a/game/src/platform/ps2/system.cpp
++++ b/game/src/platform/ps2/system.cpp
+@@ -395,6 +395,11 @@ u32 Platform::System::InfiniteLives()
+     return 0;
+ }
+ 
++u32 Platform::System::DirectCameraAxes()
++{
++    return 0;
++}
++
+ // The console's slide steers as retail's
+ u32 Platform::System::SlideSteeringFixed()
+ {
+diff --git a/platform/nativeee/host/audio_service.cpp b/platform/nativeee/host/audio_service.cpp
+index 55988de5056fd4a2bdf0a278cdd66783fd0f6ab6..d866c8e63ec152249279ef00aced2403b2323a5e 100644
+--- a/platform/nativeee/host/audio_service.cpp
++++ b/platform/nativeee/host/audio_service.cpp
+@@ -693,7 +693,15 @@ int32_t AudioService::PlaySound(uint32_t sound, uint32_t voiceAndGroup, int16_t
+         result = audio_.PlaySound(sound, voiceAndGroup, left, right, pitch, std::min<uint32_t>(attack, 127),
+                                   std::min<uint32_t>(release, 31), loops);
+         if (result == 0) ++count_.plays;
+-        else ++count_.play_refused;
++        else {
++            ++count_.play_refused;
++            if (std::getenv("TE_AUDIO_REJECTIONS")) {
++                std::fprintf(stderr,
++                    "[audio.reject] ticks=%llu result=%d sound=%u voice=%u group=%u left=%d right=%d pitch=%u loops=%u\n",
++                    (unsigned long long)count_.ticks, result, sound, voiceAndGroup & 0xffffu, voiceAndGroup >> 16,
++                    int(left), int(right), unsigned(pitch), loops);
++            }
++        }
+     }
+     if (result == 0) return 0;
+     if (result == -3) {
+diff --git a/platform/nativeee/host/display.cpp b/platform/nativeee/host/display.cpp
+index 3a6597542607dac6ed349c6754323d1ed7ded912..f42843a7f25aa4f885d00f4fcaaaa27ef5f10481 100644
+--- a/platform/nativeee/host/display.cpp
++++ b/platform/nativeee/host/display.cpp
+@@ -387,6 +387,12 @@ void ps2e_graphics_set_display_setting(ps2e_s32 setting, ps2e_s32 choice) {
+     if (setting >= 0 && choice >= 0) te::display::Set(static_cast<uint32_t>(setting), static_cast<uint32_t>(choice));
+ }
+ 
++ps2e_s32 ps2e_graphics_display_aspect_mode(void) {
++    const auto& settings = te::display::Current();
++    // Auto presents at 4:3 in a window. Current() does not poll the options menu.
++    return settings.match_projection ? std::max(1, settings.aspect) : 0;
++}
++
+ // Platform::Graphics::WidescreenAspect: the shape the game's widescreen option draws for (te_display.h)
+ ps2e_f32 ps2e_graphics_widescreen_aspect(void) { return te::display::WidescreenAspect(); }
+ 
+diff --git a/platform/nativeee/host/game_rules.cpp b/platform/nativeee/host/game_rules.cpp
+index 3e30263918c06fd0b299fb8961e2e589edd4b690..e903b8d376a736dab0e304cd4bb78313e01a8e78 100644
+--- a/platform/nativeee/host/game_rules.cpp
++++ b/platform/nativeee/host/game_rules.cpp
+@@ -22,6 +22,11 @@ namespace {
+ bool RetailRules() { return te::mods::Enabled("speedrun"); }
+ }  // namespace
+ 
++extern "C" ps2e_s32 ps2e_system_direct_camera_axes(void) {
++    const auto& settings = te::GetSettings();
++    return (settings.camera_invert_x ? 0 : 1) | (settings.camera_invert_y ? 0 : 2);
++}
++
+ // Platform::System::SlideSteeringFixed (include/platform/system.h): asked every frame of a slide's steering
+ extern "C" ps2e_s32 ps2e_system_slide_steering_fixed(void) {
+     return te::GetSettings().slide_steering_fixed && !RetailRules() ? 1 : 0;
+diff --git a/platform/nativeee/host/graphics.cpp b/platform/nativeee/host/graphics.cpp
+index 1354f5e3382247a02545a0264207078fc86a16f4..560d4a2b3cc5e455e43a5000c7599ab1b2287736 100644
+--- a/platform/nativeee/host/graphics.cpp
++++ b/platform/nativeee/host/graphics.cpp
+@@ -5132,18 +5132,28 @@ void RenderBetween(Gfx::Frame& prev, Gfx::Frame& cur, double fraction, int64_t s
+         // fraction 1 on this very pair must reproduce the newest picture: the worst vertex error per kind
+         std::vector<ps2r::ps2e::InterpOutput> check;
+         ps2r::ps2e::SceneInterpolator probe;
+-        probe.Interpolate(sp, sc, 1.0, check);
++        // A clipped instance can prepend cover draws from the previous picture.
++        // Disable that extra geometry only for this probe so indices line up.
++        auto items = cur.items;
++        for (auto& item : items) item.tag.clipped = false;
++        auto sample = sc;
++        sample.items = items.data();
++        probe.Interpolate(sp, sample, 1.0, check);
+         double worst = 0; size_t worst_item = 0; uint32_t worst_v = 0; size_t compared = 0;
+-        for (size_t i = 0; i < check.size() && i < cur.items.size(); ++i) {
+-            if (check[i].verts == cur.items[i].verts) continue;
+-            for (uint32_t v = 0; v < check[i].count; ++v) {
+-                const double e = std::hypot(double(check[i].verts[v].x - cur.items[i].verts[v].x), double(check[i].verts[v].y - cur.items[i].verts[v].y));
++        for (size_t i = 0; i < check.size() && i < items.size(); ++i) {
++            const auto& source = items[i];
++            const auto& result = check[i];
++            if (result.state != source.state || result.count != source.count ||
++                !source.verts || !result.verts || result.verts == source.verts) continue;
++            for (uint32_t v = 0; v < source.count; ++v) {
++                const double e = std::hypot(double(result.verts[v].x - source.verts[v].x), double(result.verts[v].y - source.verts[v].y));
++                if (!compared || e > worst) { worst = e; worst_item = i; worst_v = v; }
+                 compared++;
+-                if (e > worst) { worst = e; worst_item = i; worst_v = v; }
+             }
+         }
+         std::fprintf(stderr, "[te.gfx.interp] picture %llu fraction-1 check: %zu vertices re-projected, worst %.3f px (item %zu v %u", (unsigned long long)cur.picture, compared, worst, worst_item, worst_v);
+-        if (compared && worst_item < cur.items.size() && worst_v < check[worst_item].count) {
++        if (compared && worst_item < cur.items.size() && worst_item < check.size() &&
++            worst_v < cur.items[worst_item].count && worst_v < check[worst_item].count) {
+             const auto& a = cur.items[worst_item].verts[worst_v];
+             const auto& b = check[worst_item].verts[worst_v];
+             std::fprintf(stderr, ": drawn (%.2f %.2f z %.0f q %.5f) got (%.2f %.2f z %.0f)", a.x, a.y, a.z, a.q, b.x, b.y, b.z);
+diff --git a/platform/nativeee/host/graphics_particles.cpp b/platform/nativeee/host/graphics_particles.cpp
+index 86da33bdf0d560b933c3b38429eb39502e663c55..8e14664075ad5e8ea89113c9fc233583727d7589 100644
+--- a/platform/nativeee/host/graphics_particles.cpp
++++ b/platform/nativeee/host/graphics_particles.cpp
+@@ -374,6 +374,7 @@ void FilterBlock(std::vector<ps2e_draw_vertex>& verts, int bound, bool additive,
+ float ParticleWidths() {
+     const float shape = te::display::WidescreenAspect();
+     if (!(shape > 0.f)) return 1.f;
++    if (te::display::Current().match_projection) return kWideAspect / shape;
+     const uint8_t* on = te::GuestPointer(kWidescreenTv, 1);
+     return on && *on ? kWideAspect / shape : 1.f;
+ }
+diff --git a/platform/nativeee/host/te_display.h b/platform/nativeee/host/te_display.h
+index fb85ec4b19fcd41d8baf13e723c8eae1572df822..d4ba0618cd99fa44c0d3a3ee5c8eef001877a733 100644
+--- a/platform/nativeee/host/te_display.h
++++ b/platform/nativeee/host/te_display.h
+@@ -10,6 +10,8 @@ namespace te::display {
+ 
+ // What the runner read from ps2r.ini (the engine's VideoConfig, the keys the port honours) before the device exists.
+ struct Settings {
++    // On PC the presentation also selects the projection independently of the memory card.
++    bool match_projection = false;
+     int aspect = 0;          // video.aspect: 0 auto (the TV's 4:3 in a window; the frame's own pixels headless -- the frozen
+                              // judges' captures), 1 4:3, 2 16:9, 3 16:10, 4 21:9, 5 32:9
+     int fit = 1;             // video.fit_mode: 0 stretch, 1 fit (letterbox), 2 fill, 3 integer, 4 custom (= fit here)
+diff --git a/platform/nativeee/host/te_host.h b/platform/nativeee/host/te_host.h
+index 0a7798be2a36b6b6eb066dc2db6e806000fad429..ad433307cc07129cab14c51d905509a42147679a 100644
+--- a/platform/nativeee/host/te_host.h
++++ b/platform/nativeee/host/te_host.h
+@@ -147,6 +147,10 @@ struct Settings {
+     // retail's (the swing past the slide's direction at 60 Hz). game.invincible_to_explosions = on | off: an invincible character
+     // spared explosions, as the classic games' Aku Aku (off, the default: retail's explosions go through). The speedrun mod's runs
+     // keep retail's for both
++    // The console inverts both free camera axes. The Windows player profile
++    // supplies its own defaults. Keep the original replay convention here.
++    bool camera_invert_x = true;
++    bool camera_invert_y = true;
+     bool slide_steering_fixed = true;
+     bool invincible_to_explosions = false;
+     bool verbose = false;
+diff --git a/platform/nativeee/wasm/graphics_text.cpp b/platform/nativeee/wasm/graphics_text.cpp
+index eaa6d7b04f8ecdc835e5a74276c032f26d266fe3..ebd705a8efbca842a55096e46ae8699527185251 100644
+--- a/platform/nativeee/wasm/graphics_text.cpp
++++ b/platform/nativeee/wasm/graphics_text.cpp
+@@ -472,7 +472,7 @@ void Platform::Graphics::QueuePlatformTexts(Renderer* renderer, Font* font)
+ 
+         Vector2 place = {line.x, line.y};
+         Vector2 size = {line.scale, line.scale};
+-        if (g_WidescreenTv != 0)
++        if (TvAspect() != NarrowAspect)
+         {
+             // with the game's widescreen option on, a line goes where the game puts its own widgets: squeezed towards the
+             // screen's edge it is aligned to (its middle for a centred line), and on a picture wider than 16:9 kept in the
+diff --git a/runner/main.cpp b/runner/main.cpp
+index 2ebabd23c1972d8cc67b1a16441a437d8a5b2329..cd6814bd1f81c1488afc69b4f8b805479f0f4f91 100644
+--- a/runner/main.cpp
++++ b/runner/main.cpp
+@@ -149,6 +149,12 @@ const char* GuestString(uint32_t address, std::size_t max) {
+ 
+ int main(int argc, char** argv) {
+     te::startup::AttachParentConsole();
++#if defined(TE_LOCAL_PACKAGE)
++    if (!te::startup::LoadBundledLibraries()) {
++        te::startup::ShowError("Crash Twinsanity", "Falha ao preparar SDL2 e FFmpeg. Verifique o acesso e o espaco livre na pasta userdata.");
++        return 2;
++    }
++#endif
+ #if defined(__vita__)
+     te::vita::Startup(&argc, &argv);
+ #endif
+@@ -282,7 +288,10 @@ int main(int argc, char** argv) {
+     // no image on the command line: the one named beside the executable (chosen on an earlier start, or written by the
+     // launcher); none yet, or that file has moved: the player picks it, and the choice is remembered beside the game
+     if (iso.empty() && elf_path.empty()) {
+-        iso = te::startup::DiscImageBesideExecutable();
++#if defined(TE_LOCAL_PACKAGE)
++        iso = te::startup::EmbeddedDisc();
++#endif
++        if (iso.empty()) iso = te::startup::DiscImageBesideExecutable();
+         std::error_code ec;
+         if (iso.empty() || !std::filesystem::exists(iso, ec)) {
+             iso = te::startup::ChooseDiscImage();
+@@ -342,6 +351,24 @@ int main(int argc, char** argv) {
+         bool legacy_language_form = false;   // ps2r.ini names both languages in game.language's retired "<text>+<speech>" form
+         if (!config_path.empty()) {
+             ps2r::Config cfg;
++#if defined(_WIN32)
++            // Keep --config none on the original replay convention. Missing keys
++            // in an older player INI receive the same defaults as a first launch.
++            settings.camera_invert_x = false;
++            settings.camera_invert_y = false;
++            display.match_projection = true;
++            cfg.video.aspect = ps2r::AspectSel::R16_9;
++            cfg.video.fullscreen = ps2r::FullscreenMode::Borderless;
++            display.aspect = int(cfg.video.aspect);
++            display.fullscreen = int(cfg.video.fullscreen);
++            cfg.video.scale = 2;
++            cfg.video.texture_filter = ps2r::TextureFilterSel::Bilinear;
++            cfg.video.frame_rate = ps2r::FrameRateSel::Rate120;
++            display.scale = cfg.video.scale;
++            display.texture_filter = int(cfg.video.texture_filter);
++            display.frame_rate = int(cfg.video.frame_rate);
++            display.interp = true;
++#endif
+             cfg.video.vsync = false;   // the port's default (its pacer times the presents); the file's video.vsync overrides
+             // game.hz: 0 = "not in the file" -- the engine's default 60 must not read as the player's choice (the
+             // Vita's default is 50: kSettingsDefaultHz)
+@@ -407,6 +434,14 @@ int main(int argc, char** argv) {
+                         if (v == "reached" || v == "retail") route_steps_reached = v == "reached";
+                         else std::fprintf(stderr, "[twinsanityevolved] settings: game.route_steps = %s is not reached or retail: the default\n", v.c_str());
+                     }
++                    auto read_camera_axis = [&](const char* key, bool& inverted) {
++                        if (!ps2r::SettingsFile::GetFromText(text, key, &v)) return;
++                        if (v == "on" || v == "off") inverted = v == "on";
++                        else std::fprintf(stderr, "[twinsanityevolved] settings: %s expects on or off, keeping %s\n",
++                                          key, inverted ? "on" : "off");
++                    };
++                    read_camera_axis("game.camera_invert_x", settings.camera_invert_x);
++                    read_camera_axis("game.camera_invert_y", settings.camera_invert_y);
+                     // the game's rules (game_rules.cpp): the knee slide's steering and explosions while invincible
+                     if (ps2r::SettingsFile::GetFromText(text, "game.slide_steering", &v)) {
+                         if (v == "fixed" || v == "retail") settings.slide_steering_fixed = v == "fixed";
+@@ -566,8 +601,12 @@ int main(int argc, char** argv) {
+     if (!config_path.empty()) {
+         ps2r::Config cfg;
+         std::string err;
+-        bool existed = false;
+-        if (ps2r::ConfigLoader::ApplyIniFile(config_path, cfg, &err, &existed) && existed) {
++        // As on the first pass, strip port-only keys before the engine's strict
++        // parse. Camera options must not disable custom paths or mod settings.
++        std::ifstream in(config_path, std::ios::binary);
++        std::string text;
++        if (in) text.assign(std::istreambuf_iterator<char>(in), {});
++        if (!text.empty() && ps2r::ConfigLoader::ApplyIniText(te::startup::TakePortKeys(text, nullptr, nullptr), cfg, &err)) {
+             ps2r::app::GameFolder::ApplySettings(folders, folder_inputs, cfg.paths.memcards, cfg.paths.mods);
+             if (mc_dir_arg.empty()) settings.mc_dir = folders.memcards;
+             mods_order = cfg.mods.order;
+diff --git a/runner/te_autopilot.cpp b/runner/te_autopilot.cpp
+index a04546cb62c140027aad6c7cf5261489d2b20cf2..be17a816540db8ac07a37a3360d0edbe0e990540 100644
+--- a/runner/te_autopilot.cpp
++++ b/runner/te_autopilot.cpp
+@@ -59,6 +59,7 @@
+ 
+ #include "padlog.h"
+ #include "te_cutscenes.h"
++#include "te_host.h"
+ #include "te_probe.h"
+ #include "te_services.h"
+ #include "te_test_requests.h"
+@@ -285,7 +286,8 @@ Pads::Sample Compute(uint64_t boundary) {
+             if (g_look_in && boundary - g_look_in >= st.frames) { Next(boundary, "looking"); return Compute(boundary); }
+             if (!within) {
+                 const float m = std::fmin(1.f, std::fmax(0.5f, std::fabs(e) / (30.f * kPi / 180.f)));
+-                out.rx = uint8_t(std::lround(128.f + (e > 0.f ? 127.f : -127.f) * m));
++                const bool right = (e > 0.f) == te::GetSettings().camera_invert_x;
++                out.rx = uint8_t(std::lround(128.f + (right ? 127.f : -127.f) * m));
+             }
+             return out;
+         }
+diff --git a/runner/te_savestate.cpp b/runner/te_savestate.cpp
+index 9eabd48260ed37a1742736bbd92a93d27c76c50b..20192008e89cbecc92d7197a2b25869af4be5a8e 100644
+--- a/runner/te_savestate.cpp
++++ b/runner/te_savestate.cpp
+@@ -102,8 +102,34 @@ uint32_t BuildId() {
+     std::string err;
+     const std::string path = ps2r::platform::host::ExecutablePath(&err);
+     std::ifstream f(path, std::ios::binary);
+-    std::vector<char> bytes((std::istreambuf_iterator<char>(f)), {});
+-    g_build_id = bytes.empty() ? 1u : ps2r::savestate::Crc32(bytes.data(), bytes.size());
++    // A packaged DVD belongs to the disc reader, not the executable's ABI.
++    // Hash the linked image incrementally without allocating a multi-GB buffer.
++    f.seekg(0, std::ios::end);
++    const auto size = f.tellg();
++    if (size <= 0) return 1u;
++    uint64_t remaining = static_cast<uint64_t>(size);
++#if defined(TE_LOCAL_PACKAGE)
++    if (remaining >= 32) {
++        char magic[16];
++        uint64_t start = 0, bytes = 0;
++        f.seekg(-32, std::ios::end);
++        if (f.read(magic, 16) && !std::memcmp(magic, "TWINSANITYISO_01", 16) &&
++            f.read(reinterpret_cast<char*>(&start), 8) && f.read(reinterpret_cast<char*>(&bytes), 8) &&
++            start > 0 && start <= remaining - 32 && bytes == remaining - 32 - start)
++            remaining = start;
++    }
++#endif
++    f.clear();
++    f.seekg(0);
++    std::vector<char> buffer(256 * 1024);
++    uint32_t crc = 0;
++    while (remaining) {
++        const size_t n = remaining < buffer.size() ? static_cast<size_t>(remaining) : buffer.size();
++        if (!f.read(buffer.data(), n)) return 1u;
++        crc = ps2r::savestate::Crc32(buffer.data(), n, crc);
++        remaining -= n;
++    }
++    g_build_id = crc;
+     return g_build_id;
+ }
+ 
+diff --git a/runner/te_startup.cpp b/runner/te_startup.cpp
+index 71c7cf8a8e343535cfe4ba8aecf1cb7bf0bfc002..5e4abe668f8f51295b72728902b1bc0f1fc259fb 100644
+--- a/runner/te_startup.cpp
++++ b/runner/te_startup.cpp
+@@ -200,6 +200,7 @@ std::string IniLineKey(const std::string& line, std::string& section) {
+ std::string TakePortKeys(const std::string& text, std::string* memcards, std::string* mods) {
+     static const char* const kPortKeys[] = {"paths.memcards", "paths.mods", "mods.order", "display.tick_lock", "disc.speed",
+                                             "game.route_steps", "game.slide_steering", "game.invincible_to_explosions",
++                                            "game.camera_invert_x", "game.camera_invert_y",
+                                             "video.shadows_on_crates"};
+     std::string out, section;
+     size_t pos = 0;
+diff --git a/runner/te_startup.h b/runner/te_startup.h
+index d75de254957dde45ac4c53c2cc4a090ff4cb7743..98b75ce5a03733f8bb5221f14a42cc6ff09dc61d 100644
+--- a/runner/te_startup.h
++++ b/runner/te_startup.h
+@@ -7,6 +7,11 @@
+ 
+ namespace te::startup {
+ 
++#if defined(TE_LOCAL_PACKAGE)
++bool LoadBundledLibraries();
++std::string EmbeddedDisc();
++#endif
++
+ // The file beside the executable that names the disc image (one line, the image's path). The launcher writes it into
+ // the folder it installs the game to, so the game starts from a shortcut with no arguments.
+ inline constexpr const char* kDiscImageFile = "disc-image.txt";
+diff --git a/runner/win/avcodec.def b/runner/win/avcodec.def
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd9d760cdb77a9072479295b756cda6ef2279220
+--- /dev/null
++++ b/runner/win/avcodec.def
+@@ -0,0 +1,16 @@
++LIBRARY avcodec-62.dll
++EXPORTS
++    av_new_packet
++    av_packet_alloc
++    av_packet_free
++    av_packet_unref
++    av_parser_close
++    av_parser_init
++    av_parser_parse2
++    avcodec_alloc_context3
++    avcodec_find_decoder
++    avcodec_free_context
++    avcodec_open2
++    avcodec_receive_frame
++    avcodec_send_packet
++    avcodec_version
+diff --git a/runner/win/avutil.def b/runner/win/avutil.def
+new file mode 100644
+index 0000000000000000000000000000000000000000..f06a16f3e053f1bf2685d0f41ac8fbc3e7904c14
+--- /dev/null
++++ b/runner/win/avutil.def
+@@ -0,0 +1,6 @@
++LIBRARY avutil-60.dll
++EXPORTS
++    av_frame_alloc
++    av_frame_free
++    av_frame_unref
++    av_strerror
+diff --git a/runner/win/game.rc.in b/runner/win/game.rc.in
+new file mode 100644
+index 0000000000000000000000000000000000000000..88870a15eee5e2c87b5502b4288cae07128cb31b
+--- /dev/null
++++ b/runner/win/game.rc.in
+@@ -0,0 +1,25 @@
++#include <windows.h>
++101 ICON "@CMAKE_CURRENT_SOURCE_DIR@/runner/win/UkaUka.ico"
++1 VERSIONINFO
++ FILEVERSION 0,1,0,0
++ PRODUCTVERSION 0,1,0,0
++ FILEOS VOS_NT_WINDOWS32
++ FILETYPE VFT_APP
++ BEGIN
++   BLOCK "StringFileInfo"
++   BEGIN
++     BLOCK "040904B0"
++     BEGIN
++       VALUE "FileDescription", "Crash Twinsanity - PC\0"
++       VALUE "FileVersion", "0.1.0\0"
++       VALUE "ProductName", "Crash Twinsanity\0"
++       VALUE "ProductVersion", "0.1.0\0"
++     END
++   END
++   BLOCK "VarFileInfo"
++   BEGIN
++     VALUE "Translation", 0x0409, 1200
++   END
++ END
++@TE_WIN_PAYLOAD@
++
+diff --git a/runner/win/portable.cpp b/runner/win/portable.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..dca6e7a9373494aa40e9b5dd11cfc5d976eb19ae
+--- /dev/null
++++ b/runner/win/portable.cpp
+@@ -0,0 +1,97 @@
++// Windows PC. The local build embeds redistributables as RCDATA. Only the
++// DLLs are cached beside the player's options. The game reads the DVD in place.
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <array>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include "te_startup.h"
++
++namespace te::startup {
++namespace {
++namespace fs = std::filesystem;
++struct Library { int id; const wchar_t* file; };
++constexpr Library libraries[] = {
++    {201, L"SDL2.dll"}, {202, L"avutil-60.dll"}, {203, L"swresample-6.dll"},
++    {204, L"avcodec-62.dll"}, {205, L"swscale-9.dll"}
++};
++
++bool Matches(const fs::path& path, const char* data, size_t bytes) {
++    std::error_code ec;
++    if (fs::file_size(path, ec) != bytes || ec) return false;
++    std::ifstream stream(path, std::ios::binary);
++    std::array<char, 65536> buffer;
++    while (bytes) {
++        const size_t count = bytes > buffer.size() ? buffer.size() : bytes;
++        if (!stream.read(buffer.data(), count) || std::memcmp(data, buffer.data(), count)) return false;
++        data += count;
++        bytes -= count;
++    }
++    return true;
++}
++
++bool EnsureLibrary(const fs::path& folder, Library lib) {
++    const HMODULE module = GetModuleHandleW(nullptr);
++    const HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(lib.id), MAKEINTRESOURCEW(10));
++    if (!res) return false;
++    const auto data = static_cast<const char*>(LockResource(LoadResource(module, res)));
++    const DWORD size = SizeofResource(module, res);
++    if (!data || size < 2 || data[0] != 'M' || data[1] != 'Z') return false;
++    const auto file = folder / lib.file;
++    if (Matches(file, data, size)) return true;
++    // Use a unique file and publish a complete write atomically. Never truncate
++    // a library already mapped in another session.
++    wchar_t name[MAX_PATH + 1]{};
++    if (!GetTempFileNameW(folder.c_str(), L"twr", 0, name)) return false;
++    std::ofstream output(fs::path(name), std::ios::binary | std::ios::trunc);
++    output.write(data, size);
++    output.close();
++    if (output && MoveFileExW(name, file.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
++    DeleteFileW(name);
++    return Matches(file, data, size);
++}
++} // namespace
++
++bool LoadBundledLibraries() {
++    std::error_code ec;
++    const auto base = DataDirectory();
++    if (base.empty()) return false;
++    const fs::path folder = fs::absolute(fs::path(base) / "runtime" / "sdl2-ffmpeg81", ec);
++    if (ec) return false;
++    fs::create_directories(folder, ec);
++    if (ec) return false;
++    for (auto lib : libraries) {
++        if (!EnsureLibrary(folder, lib)) {
++            std::fprintf(stderr, "[pc] cache failed for resource %d\n", lib.id);
++            return false;
++        }
++    }
++    for (auto lib : libraries) {
++        if (!LoadLibraryExW((folder / lib.file).c_str(), nullptr,
++                            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)) {
++            std::fprintf(stderr, "[pc] library %d failed (%lu)\n", lib.id, GetLastError());
++            return false;
++        }
++    }
++    std::fprintf(stderr, "[pc] SDL2 and FFmpeg loaded from local cache\n");
++    return true;
++}
++
++std::string EmbeddedDisc() {
++    std::wstring file(32768, L'\0');
++    const DWORD n = GetModuleFileNameW(nullptr, file.data(), DWORD(file.size()));
++    if (!n || n >= file.size()) return {};
++    file.resize(n);
++    const fs::path path(file);
++    std::ifstream stream(path, std::ios::binary);
++    char trailer[16];
++    if (!stream.seekg(-32, std::ios::end).read(trailer, 16) ||
++        std::memcmp(trailer, "TWINSANITYISO_01", 16)) return {};
++    return path.string();
++}
++} // namespace te::startup
+diff --git a/runner/win/swscale.def b/runner/win/swscale.def
+new file mode 100644
+index 0000000000000000000000000000000000000000..b63344e678041f056993a9809ef1245a7579ae39
+--- /dev/null
++++ b/runner/win/swscale.def
+@@ -0,0 +1,5 @@
++LIBRARY swscale-9.dll
++EXPORTS
++    sws_freeContext
++    sws_getContext
++    sws_scale
+diff --git a/rust-game/abi.py b/rust-game/abi.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3b90d3f2d800721fd4ea90d01e668d33ed25dff
+--- /dev/null
++++ b/rust-game/abi.py
+@@ -0,0 +1,172 @@
++"""Extract the C ABI and runtime glue from a matching wasm2c/WAT build.
++
++Usage: python rust-game/abi.py <build-pc>
++Inputs are read only. The Rust side owns every defined Wasm function, including
++the two linker signature adapters. The generated C keeps the original numeric
++type identifiers, runtime checks, table wrappers, data and exported functions.
++"""
++import argparse
++from collections import Counter
++import json
++from pathlib import Path
++import re
++
++
++WAT_TYPE = re.compile(r"^  \(type \(;(\d+);\) \(func(?: \(param ([\w ]+)\))?(?: \(result (\w+)\))?\)\)$", re.M)
++WAT_IMPORT = re.compile(r'^  \(import "env" "([^"]+)" \(func \(;(\d+);\) \(type (\d+)\)\)\)$', re.M)
++WAT_BODY = re.compile(r"^  \(func \(;(\d+);\) \(type (\d+)\)(.*?)(?=^  \()", re.M | re.S)
++C_IMPORT = re.compile(r"^/\* import: 'env' '([^']+)' \*/\n(\w+) (w2c_env_\w+)\(struct w2c_env\*((?:, \w+)*)\);$", re.M)
++C_PROTO = re.compile(r"^(\w+) (w2c_game_\w+)\(w2c_game\*((?:, \w+)*)\);$", re.M)
++# wasm2c wraps the argument list after parameter 7; only a top-level closing
++# brace terminates the definition. Internal labels do not start with a brace.
++C_BODY = re.compile(r"^(\w+) (w2c_game_\w+)\(w2c_game\* instance((?:,\s+\w+ var_p\d+)*)\) \{\n(.*?)^\}\n?", re.M | re.S)
++C_CALL = re.compile(r"\b(w2c_(?:game|env)_\w+)\(")
++C_INDIRECT = re.compile(r"CALL_INDIRECT\([^;\n]*?, w2c_game_t(\d+),")
++C_ELEMENT = re.compile(r"^  \{RefFunc, w2c_game_t(\d+), \(wasm_rt_function_ptr_t\)wrap_(\w+),", re.M)
++WASM_TO_C = {"i32":"u32", "i64":"u64", "f32":"f32", "f64":"f64", "":"void"}
++ADAPTERS = ("FUN_00132ca8", "MoveShortFromS2toS1")
++
++
++def require(ok, message):
++    if not ok:
++        raise ValueError(message)
++
++
++def indirect_bridge(index, signature):
++    result, args = signature
++    params = "".join(f", {ty} a{i}" for i, ty in enumerate(args))
++    types = "".join(f", {ty}" for ty in args)
++    values = "".join(f", a{i}" for i in range(len(args)))
++    ret = "" if result == "void" else "return "
++    table = "instance->w2c_0x5F_indirect_function_table"
++    # Keep module_instance inside CALL_INDIRECT. The bounds check runs first.
++    return f"""
++{result} te_indirect_{index}(w2c_game* instance, u32 index{params}) {{
++  {ret}CALL_INDIRECT({table}, {result} (*)(void*{types}), w2c_game_t{index},
++                     index, {table}.data[index].module_instance{values});
++}}
++"""
++
++
++HELPERS = """
++/* Rust's InstancePrefix is valid only for this x64 wasm2c layout. */
++#include <stddef.h>
++typedef char te_env_offset[(offsetof(w2c_game, w2c_env_instance) == 0) ? 1 : -1];
++typedef char te_memory_offset[(offsetof(w2c_game, w2c_env_memory) == 8) ? 1 : -1];
++typedef char te_global_offset[(offsetof(w2c_game, w2c_0x5F_stack_pointer) == 16) ? 1 : -1];
++typedef char te_table_offset[(offsetof(w2c_game, w2c_0x5F_indirect_function_table) == 56) ? 1 : -1];
++typedef char te_data_offset[(offsetof(wasm_rt_memory_t, data) == 0) ? 1 : -1];
++typedef char te_size_offset[(offsetof(wasm_rt_memory_t, size) == 40) ? 1 : -1];
++
++WASM_RT_NO_RETURN void te_trap(u32 reason) {
++  static const wasm_rt_trap_t codes[] = {
++    WASM_RT_TRAP_UNREACHABLE, WASM_RT_TRAP_OOB,
++    WASM_RT_TRAP_DIV_BY_ZERO, WASM_RT_TRAP_INT_OVERFLOW,
++    WASM_RT_TRAP_INVALID_CONVERSION
++  };
++  wasm_rt_trap(reason < 5 ? codes[reason] : WASM_RT_TRAP_UNREACHABLE);
++}
++"""
++
++
++def extract(build):
++    out, w2c = build/"rsgen", build/"w2c"
++    wat = (out/"game.wat").read_text(encoding="utf-8")
++    header = (w2c/"game.h").read_text(encoding="utf-8")
++    impl = (w2c/"game-impl.h").read_text(encoding="utf-8")
++    require("te_adapt_##ft" in impl, "expected patched EABI indirect call adapter")
++    types = {int(i):(WASM_TO_C[r], [WASM_TO_C[t] for t in a.split()])
++             for i, a, r in WAT_TYPE.findall(wat)}
++    require(len(types) == wat.count("\n  (type "), "unsupported WAT signature")
++    imports = {n:(r,s,p) for n,r,s,p in C_IMPORT.findall(header)}
++    symbols, type_ids = {}, {}
++    direct, indirect = {}, {}
++
++    def add(index, type_id, result, symbol, params):
++        require(index == len(symbols), f"non-consecutive WAT index {index}")
++        args = [p for p in params.split(", ") if p]
++        require((result,args) == types[type_id], f"prototype mismatch for {index} ({symbol})")
++        symbols[index], type_ids[index] = symbol, type_id
++
++    for name, i, t in WAT_IMPORT.findall(wat):
++        add(int(i), int(t), *imports[name])
++    first = len(symbols)
++    require(first == len(imports), "import count mismatch")
++    # The private header is in Wasm index order. Shards are partitioned by
++    # symbol hash and must never be concatenated to infer function numbers.
++    declarations = C_PROTO.findall(impl)
++    for item, decl in zip(WAT_BODY.finditer(wat), declarations, strict=True):
++        i = int(item[1])
++        add(i, int(item[2]), *decl)
++        direct[i] = list(map(int, re.findall(r"\bcall (\d+)", item[3])))
++        indirect[i] = list(map(int, re.findall(r"call_indirect \(type (\d+)\)", item[3])))
++    require(len(declarations) == wat.count("\n  (func "), "function count mismatch")
++    reverse = {name:i for i,name in symbols.items()}
++    require(len(reverse) == len(symbols), "non-unique C names")
++    report = json.loads((w2c/"sigfix.json").read_text(encoding="utf-8"))
++    require(not report["missing"] and report["stubs"] == len(ADAPTERS), "unexpected sigfix set")
++    require({r["function"] for r in report["adapted"]} == set(ADAPTERS), "sigfix targets changed")
++    for expected in ADAPTERS:
++        stub = reverse["w2c_game_signature_mismatch0x3A" + expected]
++        callee = reverse["w2c_game_" + expected]
++        require(not direct[stub] and types[type_ids[stub]] == ("void",["u32","u32"])
++                and types[type_ids[callee]] == ("u32",["u32","u32"]), "sigfix signatures changed")
++        direct[stub] = [callee]
++
++    seen = set()
++    shards = sorted(w2c.glob("game_*.c"))
++    fragments = []
++
++    def strip_body(m):
++        result, symbol, params, code = m.groups()
++        if symbol not in reverse:
++            return m[0]  # public export wrapper
++        i = reverse[symbol]
++        require(i >= first and i not in seen, f"duplicate or unexpected definition {symbol}")
++        seen.add(i)
++        signature = (result, re.findall(r"(\w+) var_p\d+", params))
++        require(signature == types[type_ids[i]], f"definition mismatch for {symbol}")
++        calls = [reverse[n] for n in C_CALL.findall(code) if n in reverse]
++        require(calls == direct[i], f"direct call sequence differs in {symbol}")
++        require(list(map(int,C_INDIRECT.findall(code))) == indirect[i], f"indirect call sequence differs in {symbol}")
++        return ""
++
++    for shard in shards:
++        remainder = C_BODY.sub(strip_body, shard.read_text(encoding="utf-8"))
++        # Shards 1..N usually contain only game definitions. Preserve auxiliary
++        # definitions if present, without re-including the private header.
++        if shard.stem != "game_0":
++            remainder = remainder.replace('#include "game-impl.h"', "").replace("/* Automatically generated by wasm2c */","")
++        if remainder.strip():
++            fragments.append(remainder.strip())
++    require(seen == set(direct), f"missing game definitions: {set(direct)-seen}")
++    glue = "\n\n".join(fragments)+"\n"
++    elements = re.findall(r"^  \(elem \(;0;\) \(i32.const 1\) func ([0-9 ]+)\)$",wat,re.M)
++    require(len(elements) == 1, "unexpected element layout")
++    table = list(map(int, elements[0].split()))
++    require(C_ELEMENT.findall(glue) == [(str(type_ids[i]), symbols[i]) for i in table],
++            "table names, order or types differ")
++    # Every game index must be independently accounted for by an actual call,
++    # a function table slot, module start, or exported entry.
++    refs = set(table).union(*direct.values())
++    for i in map(int, re.findall(r'^  \((?:start |export "[^"]+" \(func )(\d+)\)',wat,re.M)):
++        require(f"{symbols[i]}(instance)" in glue, f"missing start/export {i}")
++        refs.add(i)
++    require(set(direct) <= refs, f"unverified IDs {set(direct)-refs}")
++    require(not any(m[2] in reverse for m in C_BODY.finditer(glue)), "game definition left in glue")
++    counts = Counter(t for seq in indirect.values() for t in seq)
++    require(sum(counts.values()) == wat.count("call_indirect"), "unsupported call_indirect form")
++    glue += HELPERS
++    for t in sorted(counts):
++        glue += indirect_bridge(t, types[t])
++    (out/"glue.c").write_text(glue, encoding="utf-8", newline="\n")
++    (out/"symbols.json").write_text(json.dumps(symbols,indent=1)+"\n", encoding="utf-8", newline="\n")
++    print(f"{first} imports, {len(seen)} Rust definitions, {len(table)} table entries, "
++          f"{len(counts)} bridges for {sum(counts.values())} indirect calls")
++
++
++if __name__ == "__main__":
++    parser=argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("build",type=Path)
++    extract(parser.parse_args().build.resolve())
++
+diff --git a/rust-game/gameplay/air.rs b/rust-game/gameplay/air.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab10c92017c3103c3c8315daedddfe876c99a344
+--- /dev/null
++++ b/rust-game/gameplay/air.rs
+@@ -0,0 +1,9 @@
++// Condição 566. O bit 2 distingue as duas variantes do salto.
++unsafe fn jumping(g: *mut Game) -> f32 {
++    let player = read::<u32>(g, 0, 3_184_904);
++    if player != 0 && read::<u32>(g, player, 16) & 0xfb == 8 {
++        1.0
++    } else {
++        0.0
++    }
++}
+diff --git a/rust-game/gameplay/jump.rs b/rust-game/gameplay/jump.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfc995e8dd3461fe951f584221bb20387699954b
+--- /dev/null
++++ b/rust-game/gameplay/jump.rs
+@@ -0,0 +1,44 @@
++// Impulso de salto. As posições dos campos seguem a memória de 32 bits do jogo.
++// O endereço do relógio é o da versão vinculada. O gerador verifica o hash do IR.
++unsafe fn take_off(g: *mut Game, controller: u32, part: u32) {
++    const ON_GROUND: u32 = 1 << 2;
++    const JUMPED: u32 = 1 << 23;
++    const FLIGHT_SECONDS: u32 = 14;
++    const CLOCK_UNITS_PER_SECOND: u32 = 3_185_532;
++
++    fn ticks(seconds: f32, frequency: f32) -> i32 {
++        let value = seconds * frequency;
++        if value.abs() < 2147483648.0 {
++            value as i32
++        } else {
++            i32::MIN
++        }
++    }
++
++    // Reserva o mesmo espaço temporário que o chamador original usa para as raízes.
++    let stack = (*g).sp.wrapping_sub(16);
++    (*g).sp = stack;
++    let flags = read::<u32>(g, part, 20);
++    write(g, part, 20, flags & !ON_GROUND);
++    write(g, part, 24, read::<f32>(g, controller, 4));
++    w2c_game_FUN_001402d8_n32(g, part, read::<f32>(g, controller, 8));
++    write(g, controller, 0, read::<u32>(g, controller, 0) | JUMPED);
++    w2c_game_FUN_0013f3a8(g, read::<u32>(g, controller, 44), 1);
++
++    // Tempo até a volta ao chão, pela equação de altura do salto.
++    let agent = read::<u32>(g, controller, 44);
++    let properties = read::<u32>(g, agent, 12);
++    let gravity = read::<f32>(g, controller, 4);
++    let speed = read::<f32>(g, controller, 8);
++    let roots = stack.wrapping_add(8);
++    let flight = match w2c_game_FUN_0018ca78_n32(g, roots, -0.5 * gravity, speed, 0.0) {
++        1 => read::<f32>(g, roots, 0),
++        2 => w2c_game_fmaxf(g, read::<f32>(g, roots, 4), read::<f32>(g, roots, 0)),
++        _ => 0.0,
++    };
++    let frequency = read::<f32>(g, 0, CLOCK_UNITS_PER_SECOND);
++    write(g, controller, 40, ticks(flight, frequency));
++    write(g, controller, 36, ticks(speed / gravity, frequency));
++    w2c_game_StoreInstanceFloatInHolder_n32(g, properties, FLIGHT_SECONDS, flight * 0.95);
++    (*g).sp = stack.wrapping_add(16);
++}
+diff --git a/rust-game/gameplay/spin.rs b/rust-game/gameplay/spin.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..120b945826a1280a251933af50221f25de2c3c36
+--- /dev/null
++++ b/rust-game/gameplay/spin.rs
+@@ -0,0 +1,9 @@
++// Condição 565 usada pelos scripts. Há dois estados possíveis de giro.
++unsafe fn spinning(g: *mut Game) -> f32 {
++    let player = read::<u32>(g, 0, 3_184_904);
++    if player != 0 && matches!(read::<u8>(g, player, 16), 6 | 10) {
++        1.0
++    } else {
++        0.0
++    }
++}
+diff --git a/rust-game/port.py b/rust-game/port.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..09da817eaf4e95dfd30004a37e2fb920938da4af
+--- /dev/null
++++ b/rust-game/port.py
+@@ -0,0 +1,340 @@
++"""Lower the pinned TwinsanityEvolved game module to native Rust sources and COFF.
++
++No VM is loaded at runtime. The typed text IR comes from the same link as the
++reference target. Keep WABT's instance, platform imports, initializers and C
++function table. Replace *all* module function bodies with ahead-of-time Rust.
++"""
++import collections, concurrent.futures, hashlib, json, os, re, struct, subprocess, sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++N = 48
++T = {'i32':'u32', 'i64':'u64', 'f32':'f32', 'f64':'f64'}
++PREFIX = {'i32':'i', 'i64':'j', 'f32':'f', 'f64':'d'}
++CMP = dict(gt='>', ge='>=', ne='!=', eq='==', lt='<', le='<=')
++OPS = dict(add='+', sub='-', mul='*', div='/', **{'and':'&','or':'|','xor':'^'})
++def rust_sig(index, sig, name, imported=False):
++    args, result = sig
++    params = ['g: *mut ' + ('c_void' if imported else 'Game')]
++    if index < 0:
++        params.append('idx: u32')
++    params += [f'v{i}: {T[t]}' for i,t in enumerate(args)]
++    ret = ' -> ' + T[result] if result else ''
++    return f"fn {name}({', '.join(params)}){ret}"
++
++def reg(i, typ):
++    return PREFIX[typ]+str(i)
++
++def number(typ, literal):
++    if typ[0]=='i':
++        return str(int(literal) % (1 << int(typ[1:])))
++    f = float.fromhex(literal)
++    bits = int.from_bytes(struct.pack('<f' if typ=='f32' else '<d', f),'little')
++    return f'{typ}::from_bits({bits:#x})'
++
++# Pin each handwritten substitution to both the function and its exact code
++# shape, including absolute data offsets. Fail closed on a changed link.
++GAMEPLAY = {
++    'w2c_game_0x28anonymous0x20namespace0x290x3A0x3ATakeOff0x28JumpController0x2A0x2C0x20CharacterPart0x2A0x29': ('TakeOff', 'jump.rs', 'take_off(g, v0, v1)',
++           '2bf2980e96b93ffad5b4d01ade8fdb23a83e5c1eea3c6ebf1f039463ff17a27b'),
++    'w2c_game_Cond565_PlayerIsSpinning_Check': ('Cond565_PlayerIsSpinning_Check', 'spin.rs', 'spinning(g)',
++           '63351fcf479f556b34386789f33085b6872a3da7c4e24a5a60c882482839dd7a'),
++    'w2c_game_Cond566_PlayerIsJumping_Check': ('Cond566_PlayerIsJumping_Check', 'air.rs', 'jumping(g)',
++           'a38a9a6806e5bd69a1508c790685c1c72ac3b0aeed034aad1e75c175a9239cdb'),
++}
++
++def translate(index, sigs, symbol, body):
++    params, result = sigs[index]
++    lines = body.splitlines()
++    local_types = params.copy()
++    if lines and lines[0].strip().startswith('(local '):
++        local_types += lines.pop(0).strip()[7:-1].split()
++    temps = {}
++    stack = []
++    labels = []
++    code = []
++    used = set()
++    def out(st):
++        code.append('    '*(1+min(len(labels),18))+st)
++    def pop(typ=None):
++        t = stack.pop()
++        assert typ is None or t == typ, (index,t,typ,op)
++        return reg(len(stack),t)
++    def push(t, expr):
++        if t:
++            dst = reg(len(stack),t)
++            temps[dst] = t
++            stack.append(t)
++            out(f'{dst} = {expr};')
++        else:
++            out(f'{expr};')
++    def branch(depth):
++        if depth == len(labels):
++            return ('return ' + reg(len(stack)-1,result)) if result else 'return'
++        name, kind, _ = labels[-depth-1]
++        return ('continue' if kind=='loop' else 'break')+f" 'b{name}"
++    if 'signature_mismatch0x3A' in symbol[index]:
++        target = symbol[index].replace('signature_mismatch0x3A','')
++        to = reverse[target]
++        assert sigs[to][0]==params and not result and sigs[to][1]=='i32'
++        used.add(to)
++        out(f"{target}(g, v0, v1);")
++        lines = []
++    dead = False
++    for lineno, raw in enumerate(lines):
++        l = raw.strip().split(';;',1)[0].strip()
++        fields = l.split()
++        op = fields[0]
++        if op == 'end':
++            name, kind, start = labels.pop()
++            if not dead: assert stack == start, (index,lineno,stack,start)
++            if kind=='loop' and not dead: out('    break;')
++            out('}')
++            stack = start
++            dead = False
++            continue
++        if dead and op=='unreachable': continue
++        assert not dead, (index,op,lineno)
++        if op in ('block','loop'):
++            assert len(fields)==1
++            out(f"'b{lineno}: "+('loop ' if op=='loop' else '')+'{')
++            labels.append((lineno, op, stack.copy()))
++        elif op=='br':
++            out(branch(int(fields[1]))+';')
++            dead=True
++        elif op=='br_if':
++            cond = pop('i32')
++            out(f'if {cond} != 0 {{ {branch(int(fields[1]))}; }}')
++        elif op=='br_table':
++            selector = pop('i32')
++            targets = [int(x) for x in fields[1:] if x.isdecimal()]
++            assert targets and len(targets)*2==len(fields)-1
++            out(f'match {selector} {{')
++            groups = collections.defaultdict(list)
++            for i,k in enumerate(targets[:-1]):
++                if k != targets[-1]:
++                    groups[k].append(str(i))
++            for k, choices in groups.items():
++                out('    '+' | '.join(choices)+' => '+branch(k)+',')
++            out('    _ => '+branch(targets[-1])+',')
++            out('}')
++            dead=True
++        elif op == 'return':
++            out('return '+pop(result)+';' if result else 'return;')
++            dead = True
++        elif op == 'unreachable':
++            out('te_trap(0);')
++            dead=True
++        elif op == 'drop':
++            pop()
++        elif op == 'select':
++            cond = pop('i32')
++            typ = stack[-1]
++            b,a = pop(typ),pop(typ)
++            push(typ, f'if {cond} != 0 {{ {a} }} else {{ {b} }}')
++        elif op in ('call','call_indirect'):
++            if op=='call':
++                callee = int(fields[1])
++                args = ['(*g).env' if callee in imports else 'g']
++            else:
++                callee = -int(fields[2].rstrip(')'))-1
++                args = ['g',pop('i32')]
++            used.add(callee)
++            argtypes, rtype = sigs[callee]
++            args.extend(reversed([pop(t) for t in reversed(argtypes)]))
++            push(rtype, f"{symbol[callee]}({', '.join(args)})")
++        elif op in ('memory.copy','memory.fill'):
++            n,b,a = pop('i32'),pop('i32'),pop('i32')
++            out(f'{op[7:]}(g, {a}, {b}, {n});')
++        elif op.startswith(('local.','global.')):
++            i = int(fields[1])
++            if op.startswith('global.'):
++                assert i == 0
++                var, typ = '(*g).sp', 'i32'
++            else:
++                var, typ = f'v{i}',local_types[i]
++            if op.endswith('.get'):
++                push(typ,var)
++            elif op.endswith('.set'):
++                out(f'{var} = {pop(typ)};')
++            else:
++                assert op == 'local.tee' and stack[-1] == typ
++                out(f'{var} = {reg(len(stack)-1,typ)};')
++        else:
++            t, key = op.split('.')
++            rt = T[t]
++            k = key.split('_')[0]
++            if key=='const':
++                push(t,number(t,fields[1]))
++            elif key.startswith(('load','store')):
++                offset = next((x[7:] for x in fields[1:] if x.startswith('offset=')), '0')
++                width = re.search(r'\d+',key)
++                mt = (('i' if key.endswith('_s') else 'u')+width[0]) if width else rt
++                if key.startswith('load'):
++                    push(t, f"read::<{mt}>(g, {pop('i32')}, {offset}) as {rt}")
++                else:
++                    v,addr = pop(t),pop('i32')
++                    out(f'write(g, {addr}, {offset}, {v} as {mt});')
++            elif key in OPS:
++                b,a = pop(t),pop(t)
++                if key in ('add','sub','mul') and t.startswith('i'):
++                    push(t,f'{a}.wrapping_{key}({b})')
++                else:
++                    push(t, f'{a} {OPS[key]} {b}')
++            elif k in CMP:
++                b,a = pop(t),pop(t)
++                if key.endswith('_s'): a,b=f'({a} as {t})',f'({b} as {t})'
++                push('i32',f'({a} {CMP[k]} {b}) as u32')
++            elif key=='eqz':
++                push('i32',f'({pop(t)} == 0) as u32')
++            elif k in ('shl','shr','rotl'):
++                b,a = pop(t),pop(t)
++                if key.endswith('_s'): a=f'({a} as {t})'
++                meth={'shl':'wrapping_shl','shr':'wrapping_shr','rotl':'rotate_left'}[k]
++                push(t,f'{a}.{meth}({b} as u32) as {rt}')
++            elif k in ('div','rem'):
++                b,a = pop(t),pop(t)
++                out(f'if {b} == 0 {{ te_trap(2); }}')
++                if key.endswith('_s'):
++                    a,b=f'({a} as {t})',f'({b} as {t})'
++                    if k=='div':out(f'if {b} == -1 && {a} == {t}::MIN {{ te_trap(3); }}')
++                if key=='rem_s':
++                    assert t=='i32'
++                    push(t,f'(({a} as i64) % ({b} as i64)) as {rt}')
++                else:
++                    push(t,f'{a}.wrapping_{k}({b}) as {rt}')
++            elif key in ('abs','neg','sqrt'):
++                a=pop(t)
++                push(t,{'abs':f'{a}.abs()', 'neg':'-'+a,'sqrt':f'sqrtf({a})'}[key])
++            elif key in ('min','max'):
++                b,a=pop(t),pop(t)
++                push(t,f"float_bound({a}, {b}, {str(key=='min').lower()})")
++            elif key in ('extend8_s','extend16_s'):
++                push(t,f'{pop(t)} as i{key[6:-2]} as {rt}')
++            elif k in ('extend','convert','promote','wrap','reinterpret','trunc'):
++                source = key.split('_')[1]
++                a=pop(source)
++                if k=='reinterpret':
++                    v = f'{rt}::from_bits({a})' if t.startswith('f') else f'{a}.to_bits()'
++                elif k=='trunc':
++                    assert t=='i32'
++                    v = ('truncate_i32' if key.endswith('_s') else 'truncate_u32')+f'({a} as f64)'
++                else:
++                    v = a+(f' as {source}' if key.endswith('_s') else '')+f' as {rt}'
++                push(t,v)
++            else:
++                raise ValueError((index,lineno,op))
++    assert not labels
++    if not dead:
++        if result: out(pop(result))
++        assert not stack, (index,stack)
++    header = ['#[no_mangle]', 'pub unsafe extern "C" '+rust_sig(index,sigs[index],symbol[index])+' {']
++    for i in range(len(params)):
++        if any(x.lstrip().startswith(f'v{i} = ') for x in code):
++            header.append(f'    let mut v{i} = v{i};')
++    for name,t in [(f'v{i}',local_types[i]) for i in range(len(params),len(local_types))]+list(temps.items()):
++        header.append(f"    let mut {name}: {T[t]} = {'0.0' if t.startswith('f') else '0'};")
++    if symbol[index] in GAMEPLAY:
++        name, file, invocation, digest = GAMEPLAY[symbol[index]]
++        # Changing a host import can renumber the module. Pin callees by their
++        # exact names and map them to the original hash's call numbers.
++        original = {'w2c_game_FUN_001402d8_n32':384, 'w2c_game_FUN_0013f3a8':1063,
++                    'w2c_game_FUN_0018ca78_n32':4951, 'w2c_game_fmaxf':8922,
++                    'w2c_game_StoreInstanceFloatInHolder_n32':6175}
++        canonical = re.sub(r'\bcall (\d+)',lambda m: 'call '+str(original[symbol[int(m[1])]]),body)
++        if name not in symbol[index] or hashlib.sha256(canonical.encode()).hexdigest()!=digest:
++            raise RuntimeError(f'{file}: upstream game code changed. Verify addresses before porting.')
++        hand = (HERE/'gameplay'/file).read_text(encoding='utf8')
++        return '\n'.join(header[:2]+['    '+invocation, '}\n', hand]),used
++    return '\n'.join(header+code+['}\n']),used
++
++def build(part):
++    path = out/f'part{part:02}.rs'
++    obj = path.with_suffix('.obj')
++    log = path.with_suffix('.log')
++    command = ['rustc','--crate-name',f'te_game_{part:02}','--edition=2021',
++               '--crate-type=lib','--target=x86_64-pc-windows-msvc','--emit=obj',
++               '-Copt-level=2','-Ccodegen-units=1','-Cpanic=abort',
++               '-Coverflow-checks=no','-Cdebug-assertions=no',
++               '-o',str(obj),str(path)]
++    digest = hashlib.sha256(path.read_bytes()+compiler+str(command).encode()).hexdigest()
++    stamp = path.with_suffix('.sha256')
++    if obj.is_file() and stamp.exists() and stamp.read_text()==digest:
++        os.utime(obj)
++        return
++    with log.open('wb') as f:
++        env = dict(os.environ, RUST_MIN_STACK='33554432')
++        cp = subprocess.run(command,stdout=f,stderr=f,env=env)
++    if cp.returncode:
++        raise RuntimeError(f"{path} failed: {log.read_text(errors='replace')[:1200]}")
++    stamp.write_text(digest)
++    print(f"rustc: {obj.name} {obj.stat().st_size:,} bytes", flush=True)
++
++def main(b):
++    global out, imports, reverse, compiler
++    out = b/'rsgen'
++    out.mkdir(exist_ok=True)
++    wat = out/'game.wat'
++    wasm = b/'wasm/game.wasm'
++    exe = HERE.parent/'tools/toolchain/wabt/bin/wasm2wat.exe'
++    subprocess.run([exe,wasm,'--no-debug-names','-o',wat],check=True)
++    subprocess.run([sys.executable,HERE/'abi.py',b],check=True)
++    src = wat.read_text(encoding='utf8').split('\n  (table ',1)[0]
++    types = {}
++    for number,proto in re.findall(r'^  \(type \(;(\d+);\) \(func(.*)\)$',src,re.M):
++        ps = re.search(r'\(param ([^)]+)\)',proto)
++        res = re.search(r'\(result ([^)]+)\)',proto)
++        types[int(number)] = (ps[1].split() if ps else [],res[1] if res else None)
++    symbol = {int(k):v for k,v in json.loads((out/'symbols.json').read_text()).items()}
++    reverse = {v:k for k,v in symbol.items()}
++    if not GAMEPLAY.keys() <= reverse.keys():
++        raise RuntimeError(f"Missing gameplay symbols {GAMEPLAY.keys()-reverse.keys()}")
++    sigs = {int(i):types[int(t)] for i,t in re.findall(r'\(func \(;(\d+);\) \(type (\d+)\)',src)}
++    assert sigs.keys()==symbol.keys() and len(reverse)==len(symbol)
++    imports = {int(i) for i in re.findall(r'^  \(import .*?\(func \(;(\d+);\)',src,re.M)}
++    for k,sig in types.items():
++        sigs[-k-1] = sig
++        symbol[-k-1] = f'te_indirect_{k}'
++    chunks = re.split(r'\n  \(func \(;(\d+);\) ',src)[1:]
++    groups = [[] for _ in range(N)]
++    weight = [0]*N
++    for key,text in zip(chunks[::2],chunks[1::2]):
++        idx = int(key)
++        assert text.rstrip().endswith(')')
++        body = text.rstrip()[:-1].partition('\n')[2]
++        part = min(range(N),key=weight.__getitem__)
++        groups[part].append((idx,body))
++        weight[part] += len(body)
++    assert set(idx for group in groups for idx,_ in group)==set(reverse.values())-imports
++    prelude = (HERE/'prelude.rs').read_text(encoding='utf8')
++    index = ['wasm_index\tsymbol\tfile\tline']
++    for part,group in enumerate(groups):
++        defs = {}
++        refs = set()
++        for idx,body in group:
++            try:
++                code,used = translate(idx,sigs,symbol,body)
++            except Exception:
++                print(f'translating {idx} {symbol[idx]}',flush=True)
++                raise
++            defs[idx] = code
++            refs.update(used)
++        head = [prelude, 'extern "C" {']
++        for k in sorted(refs-defs.keys()):
++            head.append('    '+rust_sig(k,sigs[k],symbol[k],k in imports)+';')
++        head.append('}\n')
++        text = '\n'.join(head)+'\n'
++        row = text.count('\n')+1
++        for k,code in defs.items():
++            index.append(f'{k}\t{symbol[k]}\tpart{part:02}.rs\t{row}')
++            row += code.count('\n')+1
++        (out/f'part{part:02}.rs').write_text(text+'\n'.join(defs.values()),encoding='utf8')
++    (out/'functions.tsv').write_text('\n'.join(index)+'\n',encoding='utf8')
++    print(f'{len(index)-1} game functions emitted to Rust, {len(imports)} host imports',flush=True)
++    compiler = subprocess.check_output(['rustc','-vV'])
++    with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get('TE_RUST_JOBS',6))) as pool:
++        list(pool.map(build,range(N)))
++
++if __name__=='__main__':
++    main(Path(sys.argv[1]).resolve())
++
+diff --git a/rust-game/prelude.rs b/rust-game/prelude.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e347c299655745f943eeda81b295afb29604fa7a
+--- /dev/null
++++ b/rust-game/prelude.rs
+@@ -0,0 +1,60 @@
++// Rust target for the native game module. Kept ABI-compatible with the platform
++// library. The game uses 32-bit addresses in a fixed, imported 32 MiB allocation.
++#![no_std]
++#![recursion_limit = "4096"]
++#![allow(dead_code, non_snake_case, unused_assignments, unused_variables, unused_mut,
++         unused_labels, unreachable_code, unused_parens, improper_ctypes)]
++use core::{ffi::c_void, ptr};
++#[repr(C)]
++pub struct Game {
++    env: *mut c_void,
++    data: *mut *mut u8,
++    sp: u32,
++}
++extern "C" {
++    fn te_trap(reason: u32) -> !;
++    fn sqrtf(value: f32) -> f32;
++}
++#[inline(always)]
++unsafe fn region(g: *mut Game, addr: u32, offset: u32, size: usize) -> *mut u8 {
++    let start = addr as usize + offset as usize;
++    if start + size > 512 * 65536 { te_trap(1) }
++    (*(*g).data).add(start)
++}
++#[inline(always)]
++unsafe fn read<T: Copy>(g: *mut Game, addr: u32, off: u32) -> T {
++    ptr::read_unaligned(region(g, addr, off, core::mem::size_of::<T>()).cast())
++}
++#[inline(always)]
++unsafe fn write<T: Copy>(g: *mut Game, addr: u32, off: u32, value: T) {
++    ptr::write_unaligned(region(g, addr, off, core::mem::size_of::<T>()).cast(), value)
++}
++#[inline(always)]
++unsafe fn fill(g: *mut Game, a: u32, b: u32, n: u32) {
++    ptr::write_bytes(region(g, a, 0, n as usize), b as u8, n as usize)
++}
++#[inline(always)]
++unsafe fn copy(g: *mut Game, a: u32, b: u32, n: u32) {
++    ptr::copy(region(g, b, 0, n as usize), region(g, a, 0, n as usize), n as usize)
++}
++#[inline(always)]
++unsafe fn truncate_i32(value: f64) -> u32 {
++    if value.is_nan() { te_trap(4) }
++    if value <= -2147483649.0 || value >= 2147483648.0 { te_trap(3) }
++    (value as i32) as u32
++}
++#[inline(always)]
++unsafe fn truncate_u32(value: f64) -> u32 {
++    if value.is_nan() { te_trap(4) }
++    if value <= -1.0 || value >= 4294967296.0 { te_trap(3) }
++    value as u32
++}
++#[inline(always)]
++fn float_bound(a: f32, b: f32, min: bool) -> f32 {
++    if a.is_nan() || b.is_nan() { return a+b }
++    if a == b {
++        return f32::from_bits(if min {a.to_bits() | b.to_bits()} else {a.to_bits() & b.to_bits()});
++    }
++    if (a < b) == min {a} else {b}
++}
++
