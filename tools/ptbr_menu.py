@@ -6,8 +6,8 @@ Para experimentar, passe --mods-dir "pasta de mods vazia" --text-language portug
 Não compartilhe o pacote nem o adicione ao controle de versão.
 
 O arquivo .bank usa um byte por letra (Latin-1), CRLF e índices de base zero.
-O jogo usa ~ para quebra de linha e vários caracteres como botões. A seção AgentLab
-e as entradas não indicadas em CODE são mantidas integralmente, linha por linha.
+O jogo usa ~ para quebra de linha e vários caracteres como botões. O pacote preserva
+a voz em inglês. Port e Menu são seções opcionais, consultadas somente pelo PC.
 """
 from __future__ import annotations
 
@@ -37,43 +37,43 @@ TEX_ID, MAT_ID = 0x7E42A100, 0x7E42B100
 W, H, ASCENT = 128, 256, 8
 
 # Mensagens compartilhadas mantêm os avisos de gravação e os nomes substituídos pelo jogo.
-WAIT = "~~não remova o cartão~nem o controle.~não reinicie nem~desligue o console."
-LOCK = "~~não remova o cartão~de memória nem o~controle. não reinicie~nem desligue o ps2."
-CHECK = "verificando o cartão~de memória inserido~na entrada 1." + WAIT
+WAIT = "~~aguarde a conclusão.~não feche o jogo~nem desligue o~computador."
+LOCK = "~~para evitar perda de~dados, não feche o~jogo nem desligue o~computador."
+CHECK = "verificando os dados~das partidas salvas~no cartão virtual." + LOCK
 SAVE = "salvando o jogo." + WAIT
 LOAD = "carregando o jogo." + WAIT
-CARD = "insira um cartão de~memória na entrada 1.~~(xxx)~exige (x) kb livres~para salvar."
-RETRY = "~~verifique o cartão~na entrada 1 e tente~outra vez."
+CARD = "cartão virtual~indisponível.~~(xxx)~precisa de (x) kb~livres para salvar."
+RETRY = "~~verifique o acesso~à pasta de dados~e tente de novo."
 ENABLE = "para reativar o~autossalvamento,~pause e salve o jogo."
 CODE = {
-    0: "desligado", 1: "ligado", 2: "não", 3: "sim", 4: "voltar", 5: "continuar",
+    0: "não", 1: "sim", 2: "não", 3: "sim", 4: "voltar", 5: "continuar",
     6: "mono", 7: "estéreo",
     9: "novo jogo", 10: "carregar", 11: "opções", 12: "idioma",
     13: "opções de vídeo", 14: "opções de som", 15: "opções de jogo",
     16: "tela ampla", 17: "centralizar tela", 18: "volume dos efeitos",
-    19: "volume da música", 20: "saída de áudio", 21: "vibração",
+    19: "volume da música", 20: "tipo de som", 21: "vibração",
     22: "desligar salv. auto.", 23: "extras", 24: "jogo pausado", 25: "salvar jogo",
     26: "sair do jogo", 27: "retomar", 28: "escolher \\", 29: "^ voltar",
-    32: "conecte o controle~analógico~dualshock@2~à entrada 1~para continuar.",
+    32: "conecte um controle~compatível com o~windows@ para~continuar a jogar.",
     33: "erro de disco", 34: "reinsira o disco de~crash twinsanity~para continuar.",
     35: "salv. auto. ativado", 36: "salv. auto. desativado",
     37: "para voltar a salvar~automaticamente,~pause a partida e~salve o jogo.",
-    38: "use o direcional ou~o analógico esquerdo~do dualshock@2~na entrada 1 para~ajustar a posição~da imagem no centro~da sua televisão.",
-    39: CHECK, 40: "formatando o cartão~de memória do ps2~na entrada 1." + LOCK,
+    38: "use as setas do~teclado, o direcional~ou o analógico~esquerdo do controle~para centralizar a~imagem na tela do~seu pc com windows@.",
+    39: CHECK, 40: "formatando o cartão~virtual usado para~salvar suas partidas." + LOCK,
     41: CHECK, 42: SAVE, 43: SAVE, 44: LOAD, 45: CHECK, 46: SAVE, 47: LOAD,
-    48: "nenhum jogo salvo no~cartão de memória~da entrada 1.~~criar um arquivo de~(xxx)~para salvar o jogo?",
+    48: "este cartão virtual~ainda não contém~nenhum jogo salvo.~~criar um arquivo de~(xxx)~neste computador?",
     49: CARD,
-    50: "o cartão de memória~da entrada 1 não está~formatado.~~quer formatar agora?",
-    51: "não há dados de~(xxx)~salvos no cartão de~memória que está~na entrada 1.",
-    52: "espaço insuficiente~no cartão de memória~da entrada 1.~~(xxx)~precisa de (x) kb~livres para salvar.",
+    50: "o cartão virtual~ainda não está~formatado.~~quer formatá-lo~agora?",
+    51: "nenhuma partida de~(xxx)~foi encontrada no~cartão virtual deste~computador.",
+    52: "não há espaço livre~suficiente neste~cartão virtual.~~(xxx)~precisa de (x) kb~livres para salvar.",
     53: "quer substituir~este jogo salvo?", 54: "onde deseja salvar?", 55: "qual jogo carregar?",
     56: "erro ao formatar!" + RETRY, 57: "erro ao salvar!" + RETRY, 58: "erro ao carregar!" + RETRY,
     59: "arquivo", 60: "vazio", 61: "cancelar", 62: "formatar", 63: "seguir sem salvar",
     64: "substituir", 65: "tentar de novo",
-    66: "enquanto este ícone~estiver na tela,~não remova o cartão~de memória da entrada~1 nem o controle.~não reinicie nem~desligue o console.",
+    66: "o jogo salva a sua~partida sempre que~este ícone aparece.~espere o ícone sumir~antes de encerrar o~jogo ou desligar o~computador.",
     67: "salvando o jogo~automaticamente." + WAIT,
     68: "fim de jogo", 69: "sair do jogo?", 70: "aperte start", 87: "carregando",
-    95: "tem certeza de que~deseja formatar o~cartão de memória~da entrada 1?",
+    95: "deseja formatar o~cartão virtual?~~os dados salvos nele~serão apagados.",
     96: "desligar salv. auto.?",
     178: "avançar \\",
     179: "erro no salv. auto.~~" + ENABLE,
@@ -87,6 +87,155 @@ for first, label in ((98, "chefes"), (114, "arte conceitual"), (130, "inimigos")
                      (146, "vídeo"), (162, "arte inédita")):
     for n in range(16):
         CODE[first + n] = f"{label} {n + 1}"
+
+
+# A aba de progresso, os roteiros dos extras e os arquivos salvos usam os mesmos
+# 16 nomes. No cartão, o jogo transforma cada espaço em uma quebra de linha.
+LEVELS = (
+    "ilha n. sanity", "selva trapalha", "caverna do caos", "treta no totem",
+    "laboratório glacial", "escalada no gelo", "escorrega no gelo", "folia em alto-mar",
+    "academia do mal", "caldeira maldita", "caos na classe", "fúria nos telhados",
+    "ilha twinsanity", "pedras rolantes", "caça ao bandicoot", "agonia de formiga",
+)
+for n, name in enumerate(LEVELS):
+    CODE[71 + n] = name
+    CODE[188 + n] = name if n else "ilha n.sanity"
+
+# Repetições e índices são intencionais. São textos de ShowTextLine, lidos
+# por número pelos scripts. As seis entradas "zzz" são reservadas.
+AGENT = {
+    4: "valeu por jogar!", 5: "fazenda maluca", 6: "bate-toupeira",
+    7: "...snif... snif, snif...",
+    8: "me ajuda, crash!!",
+    9: "querem me pôr de vestido!",
+    10: "e de maria-chiquinha!~maria-chiquinha, droga!",
+    11: "o que fiz pra merecer isso?",
+    12: "que inveja da vida simples~desse povo da tribo...",
+    13: "uga-ba-du-dá!!~( ...plá... plá... plá... )",
+    14: "em harmonia com a~mãe natureza...",
+    15: "o nobre javali,",
+    16: "a humilde abelhinha...",
+    17: "aaaargh!!!!!",
+    18: "aaai!!! as ferroadas...~que dor!!!!!",
+    19: "isso... não é bom...",
+    20: "bem-vindo ao meu covil secreto!",
+    21: "crash bandicoot!!!!",
+    22: "desta vez você não vai escapar!!!",
+    23: "muahahaha... hehehe...~(ronco de porco)",
+    26: "aperte [ para girar",
+    27: "pulo duplo com dois toques em \\",
+    28: "deslize com ] ao correr",
+    29: "dê uma barrigada com ] no ar",
+    30: "aperte ] para agachar~e rastejar sob obstáculos",
+    31: "pule no botão vermelho~para disparar o canhão",
+    32: "dê uma barrigada no botão~vermelho e dispare o canhão",
+    33: "gire no cortex e forme a dupla",
+    34: "crash empurra objetos.~experimente!",
+    35: "resolva enigmas e ganhe~gemas. crash gostar!",
+    36: "até onde você pula?",
+    37: "abra caminho pro cortex!",
+    38: "pule no botão vermelho~para acionar a armadilha!",
+    39: "pegue máscaras de aku aku~para se proteger!",
+    40: "pule na caixa detonadora~e mande tudo pelos ares!",
+    41: "aperte \\ e depois ] para~lançar cortex no botão",
+    42: "aperte \\ e depois ] e jogue~cortex na boca do monstro",
+    43: "use o raio trator e deposite~10 bolas de energia no funil",
+    44: "pilote o disco voador~com o analógico esquerdo",
+    45: "sobre a esfera de energia, use ]~e o raio trator a pega ou solta.",
+    46: "pilote com o analógico esquerdo.~segure r1 para subir e desacelerar",
+    47: "aperte [ para atirar.~segure [ para carregar o tiro",
+    48: "derrube todos os discos voadores~antes que a porta blindada se abra!",
+    49: "pirulitos rebatem tiros comuns!~carregue o tiro e desarme os ursos.",
+    50: "três anos atrás...",
+    51: "rápido! agache no mato~antes que o nativo veja você.",
+    52: "vença os macacos do boliche~na luta e ganhe um bônus.",
+    53: "pule nas caixas de tnt~para acender o pavio.",
+    54: "gire para rebater os~raios de plasma do cortex.",
+    55: "dê barrigadas nos botões~para fechar as portas",
+    56: "use cortex para girar as~manivelas vermelhas.",
+    57: "gire no cortex para~roubar o cristal.",
+    58: "acerte os cristais na ordem~certa e derrube as pedras.",
+    59: "gire nas pedras para que~quiquem sobre a água.",
+    60: "agache no barco~e se esconda.",
+    61: "esmague a minhoca e siga-a~para salvar cortex.",
+    62: "use \\ e ] para esmagar~as minhocas gulosas.",
+    63: "dê algo pra ele mastigar.",
+    64: "enquanto isso...",
+    65: "guie a moto flutuante~com o analógico esquerdo.",
+    66: "use cortex para abrir~caminho para crash.",
+    67: "jogue cortex nos botões~para abrir caminho.",
+    68: "use cortex para quebrar~tudo pelo caminho.",
+    69: "use cortex para burlar os~terminais de segurança.",
+    70: "aperte o botão para abrir~as saídas de fogo.",
+    71: "corra até o navio de n. gin~antes que ele zarpe.",
+    72: "use ] para agachar e acelerar.",
+    73: "use \\ para dar um pulinho.",
+    74: "faça n. gin destruir~o próprio posto de vigia.",
+    75: "aperte [ para atirar rápido.",
+    76: "segure [ para~carregar o disparo.",
+    77: "use \\ e ] para pular com~uma explosão em volta.",
+    78: "use os botões de ombro~para andar de lado.",
+    79: "aperte ] ao correr para~usar a cabeça.",
+    80: "quebre caixas de munição~para recarregar.",
+    81: "entre de fininho na escola~e encontre nina.",
+    82: "dê descarga e mande cortex~pelos canos do esgoto.",
+    83: "aperte o botão vermelho~para dar a descarga.",
+    84: "gire todas as válvulas azuis~para ligar os canos.",
+    85: "atire nas costas de madame~amberly. sem dó!",
+    86: "corra para salvar nina~das garras do crash malvado.",
+    87: "ative as máquinas com~as esferas de energon.",
+    88: "aperte [ para lançar mísseis.",
+    89: "segure [ para~carregar o disparo.",
+    90: "use os botões de ombro~para andar de lado.",
+    91: "use ] para ligar a motosserra.",
+    92: "alcance o dirigível do cortex!",
+    93: "gire o cata-vento para~acordar as gárgulas.",
+    94: "use ] para socar.",
+    95: "use \\ e ] para pular,~agarrar e se puxar.",
+    96: "aperte \\ para saltar~para longe da parede.",
+    97: "suba no barco, peludão!~eu te levo pro outro lado.",
+    98: "gire e use ] para um supersoco.",
+    99: "rápido! agache no mato~antes que o nativo veja você.",
+}
+
+# Nomes e valores de interface do PC. As chaves são os rótulos já fornecidos
+# pelo port, nunca os identificadores de preferências, arquivos ou scripts.
+PORT = {"text language": "idioma do texto", "speech language": "idioma das vozes"}
+HELP = {
+    "vsync on: the display refresh caps the frame rate": "com vsync, o monitor limita os fps",
+    "the game rate changes the next time the game starts": "reinicie o jogo para mudar a frequência",
+}
+VIDEO = {
+    "aspect ratio": "proporção", "auto": "auto", "normal": "4:3", "wide": "16:9",
+    "wide ten": "16:10", "ultra wide": "21:9", "super wide": "32:9",
+    "resolution": "resolução", "texture filter": "texturas", "point": "sem filtro",
+    "off": "não", "on": "sim", "off (uncapped)": "não (fps livre)",
+    "frame rate": "limite de fps", "uncapped": "livre",
+    "display mode": "tela", "windowed": "janela", "fullscreen": "tela cheia",
+    "borderless": "sem bordas", "fps overlay": "mostrar fps", "game rate": "ritmo do jogo",
+}
+MODS = {
+    "infinite lives": "vidas infinitas", "speedrun mode": "contra o tempo",
+    "speedrun": "cronômetro", "reset to run start": "zerar cronômetro",
+    "level select": "escolher fase", "title screen": "tela inicial",
+    "boss: mecha-bandicoot": "chefe: mecha-bandicoot",
+    "boss: tikimon": "chefe: tiki mon", "cortex's throne": "trono do cortex",
+    "totem beach": "praia do totem", "island pier": "píer da ilha",
+    "boss: henchmania": "chefe: henchmania", "airship": "dirigível",
+    "classroom: cortex": "escola do cortex", "twinsanity lab": "laboratório dos gêmeos",
+    "psychotron exit": "saída do psicotron",
+    "boss: dingodile": "chefe: dingodile", "boss: uka uka": "chefe: uka uka",
+    "boss: madame amberly": "chefe: madame amberly",
+    "10th dimension": "décima dimensão", "gone a bit coco": "coco da cabeça",
+    "boss: evil twins": "chefes: gêmeos do mal", "credits": "créditos",
+}
+
+def menu_labels(banks):
+    # O seletor usa os nomes de Code exceto a grafia da primeira ilha.
+    stages = {("n. sanity island" if not i else banks["Code"][71+i].decode("ascii")): text
+              for i, text in enumerate(LEVELS)}
+    return {**VIDEO, **HELP, **MODS, **stages}
+
 
 
 def need(test, why):
@@ -231,35 +380,100 @@ def make_bank(banks, font, extended):
     widths = {font["first"] + i: g["w"]/16 for i, g in enumerate(font["glyphs"])
               if g["page"] or font["first"] + i == 32}
     widths.update(extended)
-    english = banks["Code"]
-    translated = list(english)
+    # Os glifos de PS2 ocupam lugares de sinais e letras. Alguns botões têm
+    # o bit alto ligado (0xA6 e 0xAC). A ordem do comando também importa.
+    tokens = rb"\(xxx\)|\(x\)|[\\^@<>{}\[\]\xa6\xac]|r1"
     problems = []
-    for i, value in sorted(CODE.items()):
-        raw = value.encode("latin1")
-        need(raw and not set(b"\0\r\n").intersection(raw) and not raw.startswith(b"@@ "), f"Texto inválido em Code {i}.")
-        tokens = rb"\(xxx\)|\(x\)|[\\^@<>{}\[\]\xa6\xac]"
-        need(sorted(re.findall(tokens, raw)) == sorted(re.findall(tokens, english[i])),
-             f"Símbolo ou marcador perdido em Code {i}.")
-        need(len(raw) <= 2048 and raw.count(b"~") < 64, f"Texto muito longo em Code {i}.")
-        # Estimativa conservadora em texels, adaptada dos contextos de native/tools/text/fit.py.
-        cap = 310 if i in (28, 29, 178, 187) else 554
-        for line in raw.replace(b"(xxx)", b"crash twinsanity").replace(b"(x)", b"999").split(b"~"):
-            need(all(b in widths for b in line), f"Glifo ausente em Code {i}.")
+
+    def check(name, raw, cap, rows=1):
+        need(raw and not set(b"\0\t\r\n").intersection(raw) and not raw.startswith(b"@@ "),
+             f"Texto inválido em {name}.")
+        lines = raw.split(b"~")
+        need(len(lines) <= rows, f"Quebras demais em {name}.")
+        for line in lines:
+            need(all(b in widths for b in line), f"Glifo ausente em {name}.")
             width = sum(widths[b] for b in line)
             if width > cap:
-                problems.append(f"Code {i} ({width:.0f}/{cap}) {line.decode('latin1')}")
-        # The game's String buffers grow by 32 bytes. A translated card message
-        # crossing a bucket can change the subsequent allocation order of bodies.
-        need(len(raw) // 32 == len(banks["Code"][i]) // 32,
-             f"Code {i} mudou a classe de alocação do texto original.")
-        translated[i] = raw
-    need(not problems, "Linhas muito largas\n" + "\n".join(problems))
+                problems.append(f"{name} ({width:.0f}/{cap}) {line.decode('latin1')}")
+
     result = bytearray()
-    for section, strings in (("Code", translated), ("AgentLab", banks["AgentLab"])):
-        count, key = KEYS[section]
-        need(len(strings) == count, f"Contagem incorreta em {section}.")
-        result += f"@@ {section} {count} {key}\r\n".encode("ascii")
+
+    def add(section, strings, key):
+        nonlocal result
+        result += f"@@ {section} {len(strings)} {key}\r\n".encode("ascii")
         result += b"\r\n".join(strings) + b"\r\n"
+
+    for section, mapping, keep in (("Code", CODE, {8, 30, 31, 88, 97}),
+                                   ("AgentLab", AGENT, {0, 1, 2, 3, 24, 25})):
+        count, key = KEYS[section]
+        need(set(mapping) == set(range(count)) - keep, f"Índices inesperados em {section}.")
+        originals = banks[section]
+        translated = list(originals)
+        for i, original in enumerate(originals):
+            name = f"{section} {i}"
+            raw = mapping[i].encode("latin1") if i in mapping else original
+            need(re.findall(tokens, raw) == re.findall(tokens, original),
+                 f"Símbolo ou marcador perdido em {name}.")
+            # CapacityFor em game/string.cpp arredonda com o terminador.
+            # Mudar a classe pode alterar a ordem de colisões na fase seguinte.
+            need(len(raw) // 32 == len(original) // 32,
+                 f"{name} mudou a classe de alocação do texto original.")
+            if section == "AgentLab":
+                # Faixa inferior ao centro, normalmente em 0,5 da escala
+                # original, até 0,75 no caminho direto de ShowTextLine.
+                check(name, raw, 900, 2)
+            elif 188 <= i <= 203:
+                # SaveSlotWidget quebra a cada espaço, no máximo três palavras.
+                check(name, raw.replace(b" ", b"~"), 304, 3)
+            else:
+                cap = 310 if i in (28, 29, 30, 31, 178, 187) else 554
+                rows = 8 if 32 <= i <= 53 or i in (56, 57, 58, 66, 67, 95, 179, 183) else 1
+                check(name, raw.replace(b"(xxx)", b"crash twinsanity").replace(b"(x)", b"999"), cap, rows)
+            translated[i] = raw
+        # GameController::LoadTexts mantém 8 KiB com o terminador por arquivo.
+        need(len(translated) == count <= 256 and sum(len(t) + 2 for t in translated) < 8192,
+             f"Tabela de {section} excedeu o armazenamento reservado.")
+        add(section, translated, key)
+
+    # As duas seções abaixo ficam no host. Nunca são lidas como textos do disco.
+    for key, title in PORT.items():
+        check(key, title.encode("latin1"), 554)
+    add("Port", [v.encode("latin1") for v in PORT.values()], sha("\n".join(PORT).encode("ascii")))
+    labels = menu_labels(banks)
+    entries = []
+    for key, text in labels.items():
+        value = text.encode("latin1")
+        need(len(value) < (64 if key in HELP else 32), f"Rótulo longo em {key}.")
+        check(key, value, 1100 if key in HELP else 600)
+        entries.append(key.encode("ascii") + b"\t" + value)
+    add("Menu", entries, sha("\n".join(labels).encode("ascii")))
+
+    # DrawMenuPage junta título, separador e escolha no mesmo String.
+    # Confira também a alocação intermediária e o tamanho com o item pulsando.
+    def choice(key, value):
+        def pair(k):
+            if isinstance(k, int):
+                en = banks["Code"][k].decode("latin1")
+                return en, CODE.get(k, en)
+            return k, labels.get(k, PORT.get(k, k))
+        left, right = pair(key), pair(value)
+        en, pt = left[0] + " : ", left[1] + " : "
+        need(len(en)//32 == len(pt)//32 and len(en + right[0])//32 == len(pt + right[1])//32,
+             f"Classe de alocação incorreta na opção {key}/{value}.")
+        check(f"{key}/{value}", (pt + right[1]).encode("latin1"), 800)
+
+    for option, values in (
+        (16, (0, 1)), (18, ("10",)), (19, ("10",)), (20, (6, 7, 8)), (21, (2, 3)),
+        ("text language", ("en", "pt-br")), ("infinite lives", (0, 1)), ("speedrun mode", (0, 1)),
+        ("aspect ratio", ("auto", "normal", "wide", "wide ten", "ultra wide", "super wide")),
+        ("resolution", ("1x", "2x", "3x", "4x")), ("texture filter", ("point", "original", "bilinear")),
+        ("vsync", ("off", "on", "off (uncapped)")), ("fps overlay", ("on", "off")),
+        ("frame rate", ("auto", "uncapped", "240")), ("game rate", ("50 hz (pal)", "60 hz")),
+        ("display mode", ("windowed", "fullscreen", "borderless")),
+    ):
+        for value in values:
+            choice(option, value)
+    need(not problems, "Linhas muito largas\n" + "\n".join(problems))
     return bytes(result)
 
 
@@ -280,7 +494,7 @@ def generate(iso, out, refresh_build=False):
     atlas, extended = make_font(font)
     bank = make_bank(banks, font, extended)
     manifest = {
-        "schema": 2, "id": "portuguese", "kind": "language", "version": "0.1.0",
+        "schema": 2, "id": "portuguese", "kind": "language", "version": "0.2.0",
         "name": "Português (Brasil)", "description": "Menus e mensagens de sistema em português brasileiro.",
         "files": [],
         "language": {"id": "portuguese", "label": "pt-br", "text_bank": "data/ptbr.bank",
@@ -298,8 +512,11 @@ def generate(iso, out, refresh_build=False):
             with tmp.open("xb") as handle:
                 handle.write(body)
             tmp.replace(target)
-    changed = sum(CODE[i].encode("latin1") != banks["Code"][i] for i in CODE)
-    print(f"{dest}\nCode {changed}/205 alteradas. AgentLab 100/100 preservadas.")
+    print(dest)
+    for section, mapping in (("Code", CODE), ("AgentLab", AGENT)):
+        changed = sum(text.encode("latin1") != banks[section][i] for i, text in mapping.items())
+        print(f"{section} {changed}/{len(banks[section])} alteradas.")
+    print(f"Port {len(PORT)} e Menu {len(menu_labels(banks))} entradas do PC.")
     print(f"Banco {len(bank)} bytes. Fonte {len(atlas)} bytes, {len(extended)} caracteres, {len(LOWER)} desenhos.")
 
 

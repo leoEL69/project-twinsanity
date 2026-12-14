@@ -103,7 +103,7 @@ O teste [ant-agony-to-credits](../analysis/campaign-drive/ice-proof/ant-agony-to
 
 A flag `--skip-movies` mantém os eventos de transição e pula os filmes `B04_A`, `H04_DA` e `H04_DB`. O [teste separado do capítulo 23](../analysis/campaign-final/controller/summary.json) inclui os filmes e registrou 129 ativações do alvo de Cortex. Esses tempos e contagens pertencem a percursos diferentes.
 
-Para conferir o avanço da história, duas reprises de diagnóstico leram os bits 21 a 25 de `PlayState` conforme [progress.h](../native/game/include/game/progress.h). A [reprise da porta](../analysis/campaign-drive/ice-explore/vault-door/err.log) registra a mudança de 22 para 23 em 49.792. Na [reprise do chefe](../analysis/campaign-drive/ice-explore/ant-graphs/err.log), o primeiro registro com 24 é de 64.467. Essas duas conferências usam estados intermediários e ficam separadas da prova contínua desde o menu.
+Para conferir o avanço da história, duas reprises de diagnóstico leram os bits 21 a 25 de `PlayState` conforme [progress.h](../native/game/include/game/progress.h). A reprise da porta (`vault-door/err.log`) registra a mudança de 22 para 23 em 49.792. Na reprise do chefe (`ant-graphs/err.log`), o primeiro registro com 24 é de 64.467. Essas duas conferências usam estados intermediários e ficam separadas da prova contínua desde o menu. Os dois registros estão em `campaign-drive/ice-explore` no [arquivo de regressões](../analysis/regressao-legado.zip).
 
 ## Adaptação da entrada após a perseguição
 

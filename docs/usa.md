@@ -2,15 +2,15 @@
 
 ## O que está no projeto
 
-A análise usa o ELF `SLUS_209.09` retirado do disco americano fornecido. O SHA-256 é `8d114879fb704d328394771aec6276136bdb4ecf4c5f8de06139b7b42974038f`. O banco anotado do IDA para este índice é [Crash_USA_23880481f010.i64](../analysis/rc05/map/Crash_USA_23880481f010.i64). O banco foi gerado novamente e reaberto para conferir os endereços e linhas do módulo instalado. O mapa em `analysis/native-map-final` corresponde à versão de desenvolvimento anterior. O sufixo identifica o índice de arquivos e linhas.
+A análise usa o ELF `SLUS_209.09` retirado do disco americano fornecido. O SHA-256 é `8d114879fb704d328394771aec6276136bdb4ecf4c5f8de06139b7b42974038f`. O [banco anotado do IDA](../analysis/rc05/map/Crash_USA_23880481f010.i64) preserva a numeração de arquivos e linhas da RC05. Para consultar os arquivos e linhas da RC12, abra o [mapa atualizado](../analysis/rc12/map/usa.tsv). A auditoria confere o índice da compilação atual e compara todos os trios de endereço americano, endereço europeu e símbolo com os registrados no mapa anterior.
 
 | Parte | Trabalho realizado | Onde conferir |
 |---|---|---|
 | CPU principal do PS2 | 8.692 funções do IDA com pseudocódigo e função Rust. 86.480 blocos distribuídos em 72 arquivos compilados. | [Rust por endereço](../analysis/ee-rust/functions.tsv) · [Pseudocódigo](../analysis/ee-final/functions.tsv) |
 | Processador de entrada e saída | 2.379 funções em 24 módulos IRX, incluindo 748 entradas de importação. | [Índice](../analysis/iop-rust/functions.tsv) · [Módulos e testes](iop-rust.md) |
 | Unidade vetorial | 6.662 pares de instruções e 20 posições zeradas. Outros 14 registros são dados DMA/VIF. | [Índice](../analysis/vu-rust/pairs.tsv) · [Modelo](vu-rust.md) |
-| Correspondência com a versão de PC | 7.201 ponteiros verificaram 4.205 pares de endereços. 1.944 rótulos foram gravados no banco. | [Relação verificada](../analysis/rc05/map/usa.tsv) |
-| Jogo de Windows | 8.733 funções Rust geradas para o módulo do jogo. 241 chamadas externas de plataforma. O motor e os dispositivos usam C/C++. | [Vínculo do executável](../analysis/pc-link.json) · [Índice do PC](../native/build-pc/rsgen/functions.tsv) |
+| Correspondência com a versão de PC | 7.201 ponteiros verificaram 4.205 pares de endereços. 1.944 rótulos foram gravados no banco. | [Relação verificada](../analysis/rc12/map/usa.tsv) |
+| Jogo de Windows | 8.772 funções Rust geradas para o módulo do jogo. 251 chamadas externas de plataforma. O motor e os dispositivos usam C/C++. | [Vínculo do executável](../analysis/pc-link.json) · [Índice do PC](../native/build-pc/rsgen/functions.tsv) |
 
 **São dois conjuntos de fontes.** A tradução direta segue as instruções da edição americana. Ela explicita registradores, endereços e serviços da máquina. O executável jogável parte da decompilação europeia distribuída no [TwinsanityEvolved](https://github.com/menaman123/TwinsanityEvolved/tree/fd6840f6d143b9b15036d552f26da3e767810d3f) e usa o disco americano. As contagens de funções incluem auxiliares e diferenças de compilação. Evite somar as duas medidas ou supor que cada endereço americano equivale a uma função europeia.
 
@@ -34,7 +34,7 @@ A comparação de inteiros usa Unicorn MIPS64 com entradas controladas. Ponto fl
 
 ## Reprodução
 
-Abra o PowerShell na pasta do projeto. A primeira linha confere os arquivos existentes. As linhas seguintes regeneram a tradução, testam as bibliotecas e reabrem o índice do IDA. A montagem das bibliotecas usa as ferramentas locais descritas no projeto e os arquivos da ISO.
+Abra o PowerShell na pasta do projeto. O primeiro comando confere as evidências existentes. Para refazer o índice atual após regenerar as bibliotecas, o comando abaixo atualiza o mapa da RC12. Os registros locais da RC12 são usados na última conferência.
 
 ```powershell
 python tools/us_coverage.py
@@ -42,9 +42,9 @@ python tools/check_us.py
 python tools/test_ee_float.py
 python tools/iop_rust.py --check
 python tools/vu_rust.py --reference
-python tools/annotate_ee.py --rc05 --verify
+python tools/map_native.py --ee-dir analysis/ee-final --out-dir analysis/rc12/map
 python tools/us_coverage.py
 ```
 
-Se o índice mudar, crie uma cópia anotada com `python tools/annotate_ee.py --rc05`. O nome muda junto com o hash do índice. [us-coverage.json](../analysis/us-coverage.json) confere os arquivos e as linhas que apontam às funções e separa o resultado da versão para PC. Os testes de campanha estão no [relatório de validação](validacao.md).
+[us-coverage.json](../analysis/us-coverage.json) identifica a pasta que corresponde ao binário do jogo. A correspondência entre as regiões é estrutural. As diferenças que afetam a partida estão na [comparação entre edições](edicao-americana.md) e os testes de campanha no [relatório de validação](validacao.md).
 

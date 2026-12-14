@@ -111,6 +111,7 @@ def inspect_run(out, stop):
     files = out / "campaign.padlog"
     states, chunks, lives, deaths, digests = [], [], [], [], {}
     last, samples = None, 0
+    first_frame, previous_frame, discontinuities = None, None, 0
     digest = hashlib.sha256()
     for line in stderr.splitlines():
         if m := re.match(r"\[twinsanityevolved\] game state @ boundary (\d+): (\w+)", line):
@@ -125,6 +126,11 @@ def inspect_run(out, stop):
         if not m:
             continue
         frame = int(m[1])
+        if first_frame is None:
+            first_frame = frame
+        elif frame != previous_frame + 1:
+            discontinuities += 1
+        previous_frame = frame
         if m[2] != "0" and not deaths:
             deaths.append(frame)
         if not lives or lives[-1][1] != int(m[3]):
@@ -151,12 +157,13 @@ def inspect_run(out, stop):
         "finished": str(stop) in digests,
     }
     return dict(boundaries=stop, samples=samples, checks=checks, pad_sha256=sha256(files),
+                probe_range=[first_frame, previous_frame], discontinuities=discontinuities,
                 states=states, chunks=chunks, lives=lives, first_death=deaths[0] if deaths else None,
                 restarts=restarts, failure_graphs=failures,
                 last=last, player_blocks_sha256=digests)
 
 
-def verify_card(source, out, iso=ISO, exe=EXE, capture=0):
+def verify_card(source, out, iso=ISO, exe=EXE, capture=0, text_language=None):
     """Testa a gravação no cartão e a leitura a frio de uma cópia em outro processo."""
     save, load = out / "cardsave", out / "cardload"
     card = Path("mc-SLUS-20909")
@@ -167,11 +174,11 @@ def verify_card(source, out, iso=ISO, exe=EXE, capture=0):
         raise FileNotFoundError("O estado do cais de Iceberg Lab e seu cartão de teste devem estar juntos")
     out.mkdir(parents=True, exist_ok=False)
     rc = run(save, read_pad(OUT / "save.padlog"), save_stop,
-             state=source, capture=capture, iso=iso, exe=exe)
+             state=source, capture=capture, iso=iso, exe=exe, text_language=text_language)
     if rc:
         raise RuntimeError(f"Erro ao salvar no cartão de teste ({rc})")
     rc = run(load, read_pad(OUT / "load.padlog"), load_stop,
-             card=save / card, capture=capture, iso=iso, exe=exe)
+             card=save / card, capture=capture, iso=iso, exe=exe, text_language=text_language)
     if rc:
         raise RuntimeError(f"Erro ao ler o cartão de teste ({rc})")
 
@@ -181,13 +188,20 @@ def verify_card(source, out, iso=ISO, exe=EXE, capture=0):
 
     saved, loaded = inspect_run(save, save_stop), inspect_run(load, load_stop)
     sha = [first_bank(root) for root in (before, save / card, load / card)]
+    # The complete campaign moves the stick on the very tick of the snapshot.
+    # Its queued movement runs once before the neutral save-menu pad takes over.
+    # The older, stationary fixture and the snapshot at 115799 do not have it.
+    pad = source.parent / "campaign.padlog"
+    moving = (source.stem == "at115800" and pad.is_file()
+              and read_pad(pad).get(115800, "").partition("#")[0].split() == ["0000", "52", "1", "128", "128"])
+    paused_pos = "80.896 -99.155 17.824" if moving else "81.009 -99.155 17.727"
     checks = {
         "save_ok": all(saved["checks"].values()),
         "load_ok": all(loaded["checks"].values()),
         "slot_changed": sha[0] != sha[1],
         "slot_preserved": sha[1] == sha[2],
         "paused_in_ice": (r"gstate 15 chunk levels\ice\hub\labext" in saved["last"]
-                          and "pos (81.009 -99.155 17.727)" in saved["last"]),
+                          and f"pos ({paused_pos})" in saved["last"] and saved["last"].endswith("lives 15")),
         "no_state_on_load": "savestate: loaded " not in
                             (load / "stderr.log").read_text(encoding="utf-8", errors="replace"),
         "ice_checkpoint": ([2618, r"levels\ice\hub\labext"] in loaded["chunks"]
@@ -196,7 +210,14 @@ def verify_card(source, out, iso=ISO, exe=EXE, capture=0):
                            and "pos (75.627 -98.720 24.894)" in loaded["last"]
                            and loaded["last"].endswith("lives 15")),
     }
+    if text_language:
+        for stage in (save, load):
+            with (stage / "stderr.log").open("rb") as stream:
+                log = stream.read(100000).decode("utf8", errors="replace")
+            checks[stage.name + "_language"] = (f"-> text {text_language} by name:" in log
+                                                and "; speech english by name:" in log)
     report = dict(ok=all(checks.values()), checks=checks, source=str(source),
+                  embedded=iso is None, text_language=text_language, moving_at_snapshot=moving,
                   exe_sha256=sha256(exe), bank0_sha256=sha, save=saved, load=loaded)
     path = out / "save-reload.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -210,17 +231,22 @@ def main():
     from datetime import datetime
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, default=EXE)
-    parser.add_argument("--iso", type=Path, default=ISO)
+    disc = parser.add_mutually_exclusive_group()
+    disc.add_argument("--iso", type=Path, default=ISO)
+    disc.add_argument("--embedded", action="store_true", help="Usar o disco embutido no pacote")
+    parser.add_argument("--text-language", choices=("portuguese", "english"))
     parser.add_argument("--out", type=Path, default=OUT / datetime.now().strftime("replay-%Y%m%d-%H%M%S-%f"))
     parser.add_argument("--stop-at", type=int, help="Encerrar antecipadamente, após o título")
     parser.add_argument("--save-state", type=int, action="append", default=[], help="Salvar um estado no ciclo indicado")
     parser.add_argument("--capture-every", type=int, default=0, help="Gerar quadros PPM a cada N apresentações")
     parser.add_argument("--verify-card", type=Path, metavar="ESTADO", help="Testar SAVE GAME e LOAD GAME com o estado do ciclo 115799 ou 115800")
     args = parser.parse_args()
+    iso = None if args.embedded else args.iso.resolve()
     if args.verify_card:
         if args.save_state or args.stop_at or args.out.exists() or args.capture_every < 0:
             parser.error("Use --verify-card com uma pasta nova, sem --stop-at ou --save-state e com captura não negativa")
-        return verify_card(args.verify_card, args.out.resolve(), args.iso.resolve(), args.exe.resolve(), args.capture_every)
+        return verify_card(args.verify_card, args.out.resolve(), iso, args.exe.resolve(),
+                           args.capture_every, args.text_language)
     ref = json.loads((OUT / "route.json").read_text(encoding="utf-8"))
     route = OUT / "route.padlog"
     stop = args.stop_at if args.stop_at is not None else ref["boundaries"]
@@ -230,8 +256,8 @@ def main():
         parser.error("Ciclo do estado fora do intervalo")
     if args.capture_every < 0:
         parser.error("Intervalo de captura negativo")
-    for path in (route, args.exe, args.iso):
-        if not path.is_file():
+    for path in (route, args.exe, iso):
+        if path is not None and not path.is_file():
             parser.error(f"Arquivo ausente em {path}")
     if args.out.exists():
         parser.error(f"Escolha uma pasta nova. {args.out} já existe")
@@ -239,7 +265,7 @@ def main():
         parser.error("A gravação difere da referência")
     args.out = args.out.resolve()
     run(args.out, read_pad(route), stop, sorted(set(args.save_state)),
-        capture=args.capture_every, iso=args.iso.resolve(), exe=args.exe.resolve())
+        capture=args.capture_every, iso=iso, exe=args.exe.resolve(), text_language=args.text_language)
     report = inspect_run(args.out, stop)
     report["exe_sha256"] = sha256(args.exe)
     report["reference_executable"] = report["exe_sha256"] == ref["exe_sha256"]

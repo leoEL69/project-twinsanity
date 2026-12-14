@@ -163,7 +163,8 @@ def launch(root, mode, iso, start=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("TE_")}
     env.update(TE_GFX_HEADLESS="1", TE_GFX_NO_DRAW="1", TE_CUTSCENE_STARTS="1", TE_CUTSCENE_STATE="10")
     stop = 10100 if mode == "death" else STOP
-    args = [str(EXE), "--iso", str(iso), "--deterministic", "--config", "none", "--no-audio",
+    disc = ["--iso", str(iso)] if iso is not None else []
+    args = [str(EXE), *disc, "--deterministic", "--config", "none", "--no-audio",
             "--no-sdl-input", "--no-kbm", "--trace-state", "--trace-player", "1",
             "--mc-dir", "mc", "--mods-dir", "mods", "--play-pad", "final.padlog", "--stop-at", str(stop)]
     if start is not None:
@@ -270,7 +271,9 @@ def report(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--iso", type=Path, default=ISO)
+    disc = parser.add_mutually_exclusive_group()
+    disc.add_argument("--iso", type=Path, default=ISO)
+    disc.add_argument("--embedded", action="store_true", help="Ler o disco do próprio executável")
     parser.add_argument("--run", help="Nome da subpasta em analysis/campaign-final")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
@@ -278,9 +281,9 @@ def main():
     check(re.fullmatch(r"[A-Za-z0-9_-]+", name), "Nome de execução inválido")
     root = OUT / name
     if not args.report_only:
-        iso = args.iso.resolve(strict=True)
+        iso = None if args.embedded else args.iso.resolve(strict=True)
         root.mkdir(parents=True, exist_ok=False)
-        (root/"build.json").write_text(json.dumps(dict(exe=str(EXE), sha256=digest(EXE), iso=str(iso)),
+        (root/"build.json").write_text(json.dumps(dict(exe=str(EXE), sha256=digest(EXE), iso=str(iso) if iso else None),
                                                indent=2), encoding="utf8")
         launch(root, "main", iso)
         for mode, b in SAVES.items():

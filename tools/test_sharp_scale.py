@@ -72,8 +72,10 @@ def replay(args, out):
     require(not any(out.iterdir()), f"Escolha uma pasta vazia ou use --inspect em {out}")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TE_")}
     env.update(TE_HARNESS_KEYS=",".join(map(str, FRAMES.values())), TE_HARNESS_SAVE="1")
+    if args.offscreen:
+        env.update(TE_GFX_HEADLESS="1", TE_GFX_QA_HD="1")
     manifest = dict(command=command, exe_sha256=digest(exe), text_language=args.text_language,
-                    scale=args.scale, keys=env["TE_HARNESS_KEYS"])
+                    scale=args.scale, keys=env["TE_HARNESS_KEYS"], offscreen=args.offscreen)
     (out / "capture.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     for mode, toggle in (("off", "0"), ("on", "1")):
         run = out / mode
@@ -184,6 +186,7 @@ def main():
     parser.add_argument("--out", type=Path, help="Pasta vazia para uma captura ou existente para --inspect")
     parser.add_argument("--text-language", choices=("english", "portuguese"), default="english")
     parser.add_argument("--scale", type=int, choices=(1, 2), default=2, help="Escala interna do jogo")
+    parser.add_argument("--offscreen", action="store_true", help="Renderizar em 1920×1080 sem exibir a janela (RC07)")
     parser.add_argument("--timeout", type=int, default=180, help="Segundos por execução")
     parser.add_argument("--inspect", action="store_true", help="Recalcula o relatório sem iniciar o jogo")
     parser.add_argument("--no-png", action="store_true", help="Mantém só as capturas PPM originais")

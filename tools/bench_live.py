@@ -27,7 +27,7 @@ def save_report(folder, result):
     tmp.replace(folder / "report.json")
 
 
-def window(pid):
+def window(pid, handles=None):
     found = []
     cb = ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     u = ct.WinDLL("user32")
@@ -42,6 +42,8 @@ def window(pid):
             u.GetClientRect(w.HWND(hwnd), ct.byref(rect))
             if rect.right > 128 and rect.bottom > 0 and not u.IsIconic(w.HWND(hwnd)):
                 found.append([rect.right, rect.bottom, int(hwnd) == foreground])
+                if handles is not None:
+                    handles.append(int(hwnd))
         return True
     u.EnumWindows(match, 0)
     return found
@@ -110,7 +112,32 @@ def presentmon(path, target, warmup, endtrim):
                 modes=Counter(r.get("PresentMode") for r in rows))
 
 
-def run(a):
+def activate_at_start(u, before, pid, elapsed, handles):
+    """A single normal Windows activation request for the newly opened game.
+
+    None means the game hasn't shown its window yet. All other values are
+    terminal, including denial and the foreground changing during startup.
+    """
+    if elapsed > 3:
+        return "expired"
+    current = u.GetForegroundWindow()
+    if current in handles:
+        return "already_active"
+    if not before or current != before:
+        return "foreground_changed"
+    if not handles:
+        return None
+    hwnd = w.HWND(handles[0])
+    owner = w.DWORD()
+    u.GetWindowThreadProcessId(hwnd, ct.byref(owner))
+    if owner.value != pid or not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+        return "unavailable"
+    if u.GetForegroundWindow() != before:
+        return "foreground_changed"
+    return "requested" if u.SetForegroundWindow(hwnd) else "denied"
+
+
+def run(a, *, activate_once=False):
     if a.begin < 0 or a.frames <= 0 or a.rate <= 0 or not math.isfinite(a.warmup) or a.warmup < 0:
         raise ValueError("Expected a non-negative begin/warmup and positive frames/rate")
     folder = a.out.resolve()
@@ -188,6 +215,13 @@ def run(a):
     mon=None
     obs=[]
     with (folder/"game.log").open("wb") as g, (folder/"capture.log").open("wb") as m:
+        if activate_once:
+            u = ct.WinDLL("user32")
+            u.GetForegroundWindow.restype = w.HWND
+            u.SetForegroundWindow.argtypes = [w.HWND]
+            u.SetForegroundWindow.restype = w.BOOL
+            before = u.GetForegroundWindow()
+            result["startup_activation"] = None
         game=sp.Popen(cmd, cwd=folder, env=env, stdout=g, stderr=sp.STDOUT, creationflags=sp.CREATE_NO_WINDOW)
         result.update(status="running", pid=game.pid)
         save_report(folder, result)
@@ -201,7 +235,11 @@ def run(a):
                           "--terminate_after_timed"], cwd=folder,stdout=m,stderr=sp.STDOUT,creationflags=sp.CREATE_NO_WINDOW)
         print("game",game.pid,"capture",mon.pid if mon else None,flush=True)
         while game.poll() is None:
-            obs.append([round(time.monotonic()-t0,1),window(game.pid)])
+            elapsed = time.monotonic()-t0
+            handles = [] if activate_once and result["startup_activation"] is None else None
+            obs.append([round(elapsed,1),window(game.pid, handles)])
+            if handles is not None:
+                result["startup_activation"] = activate_at_start(u, before, game.pid, elapsed, handles)
             time.sleep(.5)
         rc=game.wait()
         dur=time.monotonic()-t0

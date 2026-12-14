@@ -1,6 +1,135 @@
 # Crash Twinsanity • validação do port para PC
 
-## RC05 instalada
+## RC12 · Escolha de fase, ampliação e frequência da tela
+
+A [verificação instalada](../analysis/rc12/verification.json) confere o pacote americano, o cartão, o atalho de treino, os registros de testes e os ícones da janela. A campanha integral já tinha sido percorrida. Esta rodada usou trechos selecionados e cartões de teste. A comparação de arquivos reflete o momento da instalação. Jogar, mudar as opções ou gravar depois pode alterar o resultado.
+
+| Ensaio | Resultado observado |
+|---|---|
+| [Catálogo](checkpoints.md) | 151 posições em 95 salas. As cargas isoladas da RC11 verificaram as 151 posições. A RC12 passou em 41 rotas pelo menu, incluindo os 31 destinos jogáveis. |
+| [Gravação](../analysis/rc12/mods/report.json) | A prática e o cancelamento preservaram o cartão. A confirmação manual modificou apenas o índice e o espaço escolhido. A carga convencional voltou à posição da segunda caixa de Treta no Totem. |
+| [Final](../analysis/rc12/vitoria/report.json) | A história passou de 23 a 24 pela luta. O cartão registrou a conclusão. Os créditos terminaram e o jogador voltou ao laboratório com controle de movimento. |
+| [Texturas](texturas.md) | 131 páginas a 16×, 514 a 8× e 879 a 2×. A arte de Totem passou de 512 × 512 na RC11 para 2.048 × 2.048 na RC12. |
+| [Vídeos](fmv-remaster.md) | 88 amostras dos 22 vídeos. Três reproduções de abertura, com áudio e legendas comparados no mesmo percurso. |
+| [Câmera](../analysis/rc12/orbit/report.json) | Movimento horizontal e vertical na praia, respostas finas, curso completo e estabilidade em repouso. |
+| [Monitor e desempenho](desempenho.md) | O jogo detectou a tela de 180 Hz. A simulação manteve cerca de 60 ciclos por segundo. O Windows recusou o pedido de foco. As quatro medições completas têm restrição de foco e não comprovam 180 FPS sustentados. |
+
+A auditoria separa o funcionamento da detecção de tela do resultado dos testes de desempenho em primeiro plano. A seção `monitor_samples` mantém os valores de `focused`, `target_reached` e `benchmark_passed` de cada ensaio. Os dados da instalação, os vídeos, os cartões e a galeria ficam no computador.
+
+## RC11 · Travessia, controles, interface e vídeos
+
+As [43 verificações da instalação](../analysis/rc11/verification.json) passaram. Os ensaios usaram trechos curtos e gravações locais. A campanha completa já tinha sido percorrida e ficou fora desta rodada. O teste de cartão carregou uma cópia da partida anterior. Os arquivos de configuração e do cartão em `PC\userdata` coincidiram com o [backup feito após a partida](../analysis/rc11/preservado/userdata-before.json). Gravar outra partida ou mudar as configurações altera essa comparação.
+
+| Ensaio | Resultado |
+|---|---|
+| [Câmera nas abelhas](../analysis/rc11/Detalhes%20RC11.html) | No ciclo 5347, a distância caiu de 20,57 para 2,11 na RC10. A RC11 manteve os 20,57. A distância acompanhou a fase em todas as 379 amostras de cada perfil. O analógico deslocou a visão nos dois sentidos e ela voltou ao centro. |
+| [Cantos](../analysis/rc11/movimento/report.json) e [saídas](../analysis/rc11/saida/report.json) | O giro de entrada diminuiu de 281,91° para 87,12° no batente e de 198,10° para 87,55° no corredor. Houve quatro trajetos de saída, cada um em três configurações. Na saída lateral do batente ainda existe uma [curva de 218,48°](camera.md#resultado-da-rc11) em cerca de 2,32 s. |
+| [Câmera livre](../analysis/rc11/orbita/final/report.json) e [controles](../analysis/rc11/axes/report.json) | Órbita na praia em tempo real, inversão independente, velocidade de cada eixo, gravação pelo menu, remapeamento no teclado e no controle e mudança de eixo pela pausa. A validação usa comandos gravados e simulados. O teste exclusivo de teclado isola o controle físico para evitar comandos simultâneos. |
+| [Interface](../analysis/rc11/interface/final/report.json) e [pausa](../analysis/rc11/teste-ui/report.json) | 63 páginas verificadas, incluindo a fonte em português. Nos três pares de imagens da pausa em Totem Hokum mudaram o título, os ícones e a fonte. Os comandos, as 4.009 amostras de simulação, os registros de câmera e as 909 assinaturas de áudio coincidiram entre os dois testes. |
+| [Vídeos](../analysis/rc11/video/report.json) e [reprodução](../analysis/rc11/filmes/report.json) | Quatro quadros de cada um dos 22 vídeos. Teste de reprodução no pacote com três resoluções de origem, seis entradas de legenda, áudio e retorno ao jogo. |
+| [Modelos](../analysis/rc11/modelos/pacote/report.json), [texturas](../analysis/rc11/materiais/report.json) e [galeria](../analysis/rc11/Comparar%20RC11.html) | 120 poses e 241 direções de luz no ensaio da malha. A verificação de materiais contou 34 páginas de personagens e acessórios. Os testes visuais compararam 50 pares de capturas com a RC10. |
+
+Execute `python -B tools/verify_release.py` na raiz do projeto para conferir os relatórios e as imagens novamente. Para omitir a releitura das imagens, use `--installation-only`.
+
+## RC10 · Personagens, câmera e controles
+
+Confira o [registro da instalação da RC10](../analysis/rc10/verification.json). A verificação relê os relatórios e compara as capturas com a RC09. A opção `--installation-only` ignora a releitura das imagens. Cartões e preferências são comparados aos arquivos guardados antes da instalação. O uso normal do jogo pode mudar o resultado posterior de `userdata`.
+
+| Ensaio | Resultado |
+|---|---|
+| [Modelos de personagens](../analysis/rc10/modelos/final/report.json) | O teste conferiu 417 junções faciais, 80 posições nos olhos de Crash e 88 nos olhos de Cortex em 120 poses. |
+| [Texturas](../analysis/rc10/materiais/report.json) | 26 páginas de personagem tratadas em 4× e uma com recorte em 2×. O modo de comparação recupera as 1.453 assinaturas da RC09. |
+| [Praia](../analysis/rc10/cenas/praia/report.json), [primeiro chefe](../analysis/rc10/cenas/chefe/report.json), [outras áreas](../analysis/rc10/cenas/locais/report.json) e [passagens](../analysis/rc10/cenas/portas/report.json) | 47 dos 50 pares mudaram. O menu e dois quadros de transição permaneceram iguais. Os registros de movimento, estado e áudio coincidiram entre as versões. |
+| [Câmera](../analysis/rc10/camera/final/report.json) | Sobre 902 leituras por trajeto, os picos de elevação ficaram em 44,83° no corredor e 44,81° no batente. Nenhum dos 3.758 registros de movimento divergiu. Em uma quina, a direção de visão pode se afastar da direção de controle. |
+| [Menu](../analysis/rc10/menu/report.json), [pausa](../analysis/rc10/pausa/report.json) e [teclado](../analysis/rc10/vivo/report.json) | Atribuição de ações no menu, troca de botões ocupados, persistência entre aberturas, retorno isolado ao padrão da câmera, mudança do eixo Y ao pausar e verificação de teclas durante a partida. |
+| [Câmera livre](../analysis/rc10/freecam/report.json) e [sensibilidade](../analysis/rc10/axes/report.json) | Controle padrão, direto, invertido e cada eixo invertido separadamente. As medições na praia conferiram a velocidade em 50%, 100% e 150%. |
+| [Controles virtuais](../analysis/rc10/controles/report.json) | Foram 613 amostras em dez perfis SDL. A aplicação dos comandos do teclado foi conferida no jogo com entradas programadas. |
+
+Os ensaios utilizaram percursos curtos e cartões separados. A campanha completa continua documentada na RC06b. O registro `campaign_checked` é falso. Esta revisão não mediu FPS no monitor, latência de um controle físico nem todas as combinações de cenário e personagem.
+
+## RC09 · Personagens, iluminação e câmera
+
+O [relatório da instalação](../analysis/rc09/verification.json) registra 21 verificações aprovadas. Com a RC09 instalada, rode `python -B tools/verify_release.py --release rc09`. Use `--installation-only` para pular a releitura das imagens. O item `userdata` compara os arquivos com a cópia feita antes da troca de versão. Jogar ou mudar uma opção pode alterar esse resultado.
+
+A RC09 reutilizou os comandos e as imagens guardadas da RC08. O teste de abertura parou na praia em inglês e na chegada ao primeiro chefe em português. Para os demais cenários, os testes partiram do seletor de fases. A [campanha integral da RC06b](#histórico-da-rc06b) continua como registro histórico. O campo `campaign_checked` é falso nesta versão.
+
+| Ensaio | Resultado |
+|---|---|
+| [Geometria](../analysis/rc09/modelos/final/report.json) | Em 120 poses, as 20 arestas das pálpebras de Crash mantiveram os 80 pontos de encontro dos dois materiais na mesma posição. Na piscada de perfil do quadro 18.890, ainda aparece uma pequena parte da íris. |
+| [Luz](../analysis/rc09/luz/report.json) e [materiais](../analysis/rc09/materiais/report.json) | 14.443 verificações da luz de cenário e personagem. O inventário de 1.453 recursos identificou 571 de cenário e quatro dos personagens, incluindo duas íris. |
+| [Praia](../analysis/rc09/cenas/praia/report.json), [primeiro chefe](../analysis/rc09/cenas/chefe/report.json), [seis áreas](../analysis/rc09/cenas/locais/report.json) e [duas passagens da escola](../analysis/rc09/cenas/portas/report.json) | A RC09 mudou 49 dos 50 pares em 4×. O menu permaneceu idêntico. Os comandos, o movimento, os estados e as assinaturas de áudio do motor coincidiram. |
+| [Cantos apertados](../analysis/rc09/camera/final/report.json) | Em 902 amostras por passagem, a elevação passou de 70° em 29 amostras no corredor e 16 no batente. Com a correção anterior eram 98 e 54. Os 1.879 registros de movimento coincidiram em cada trecho. O maior passo da direção no batente foi de 6,13°. |
+| [Órbita manual](../analysis/rc09/orbita/final/report.json) | Comandos gravados na praia, com o relógio normal do jogo. O giro horizontal no limite continuou em 49,66° em 20 ciclos. Na [primeira execução](../analysis/rc09/orbita/paralelo/report.json) houve dois campos extras com outros testes em paralelo. A repetição isolada passou nos mesmos critérios. |
+| [Cartão](../analysis/rc09/cartao-anterior/report.json) e [instalação](../analysis/rc09/verification.json) | O jogo leu uma cópia de teste de um cartão antigo. Os cartões e os perfis existentes conservaram os hashes. A instalação atualizou o executável e o estado de treino da praia. |
+
+O [comparador de imagens](../analysis/rc09/Comparar%20RC09.html) apresenta dez recortes. O teste de interface conferiu as duas imagens de cada cena, a divisória em quatro posições, o avanço e a barra de espaço. O [comparador da câmera](../analysis/rc09/movimento/C%C3%A2mera%20em%20movimento.html) mantém a arte da RC09 nos dois lados. O [teste de reprodução](../analysis/rc09/teste-pagina/report.json) conferiu 48 pares sincronizados em cada passagem. Os ensaios usaram cartões isolados e saídas de diagnóstico sem controle físico, medição de FPS no monitor ou avaliação auditiva.
+
+## RC08 · Testes direcionados
+
+O [relatório da instalação](../analysis/rc08f/verification.json) registra 18 verificações aprovadas. Com a RC08 instalada, rode `python -B tools/verify_release.py --release rc08f` na raiz do projeto. Ele lê o executável instalado e os registros dos testes, sem jogar novamente. A opção `--installation-only` pula a releitura das capturas. Depois de jogar, alterações legítimas nos arquivos do cartão ou nos perfis podem fazer o item `userdata` divergir da cópia feita imediatamente antes da troca de versão.
+
+Os testes usaram a imagem americana embutida no executável e cartões separados. Os percursos gravados param na praia ou na entrada da primeira luta. O seletor de fases dá acesso a seis áreas e duas passagens específicas. A [campanha integral da RC06b](#histórico-da-rc06b) permanece como registro histórico. O campo `campaign_checked` é falso na RC08.
+
+| Ensaio | Resultado da RC08 |
+|---|---|
+| [Texturas](../analysis/rc08f/materiais/report.json) | 1.453 recursos únicos. 549 de cenário com ampliação 4× no perfil HD, 22 de cenário em 2× com máscara, quatro de personagens e 878 com o tratamento anterior. |
+| [Malhas](../analysis/rc08f/modelos/report.json) | Três modos da subdivisão, 54 comparações de luz e 420 quadros sintéticos de interpolação. |
+| [Praia](../analysis/rc08f/arte-fixa/praia/report.json) e [chefe](../analysis/rc08f/arte-fixa/chefe/report.json) | 18 pares de imagens. O menu permaneceu idêntico. Os outros 17 quadros mudaram. Coincidiram os registros de movimento, estado e áudio do motor entre as versões da arte. O teste de áudio compara assinaturas digitais. |
+| [Seis trechos](../analysis/rc08f/locais/final/report.json) | 24 pares com o mesmo movimento e os mesmos comandos nos pacotes RC07 e RC08. Os testes cobrem escola, sala de aula, laboratório, telhados com Nina, arena de Cortex e ilha. |
+| [Obstáculos](../analysis/rc08f/camera/report.json) | Oito pares de imagens e 1.879 registros iguais de movimento por percurso. A maior mudança de elevação entre amostras consecutivas passou de 94,49° para 2,93° no corredor e de 5,57° para 2,50° na porta. A vista ainda pode ficar quase vertical em uma quina. |
+| [Órbita manual](../analysis/rc08f/orbita/final/report.json) | Com o eixo horizontal no limite por 20 ciclos, a rotação passou de 39,66° para 49,66°. No ensaio vertical, o pico de altura após soltar passou de 7 para 27 quadros. Entradas gravadas, relógio normal de jogo, sem controle físico. |
+| [Cartão anterior](../analysis/rc08f/cartao-anterior/report.json) | O executável carregou uma cópia de um cartão de teste de versão anterior. A instalação preservou os cartões e configurações existentes e substituiu o estado de treino da praia pelo da nova versão. |
+
+Uma prévia da câmera tentava corrigir a lente antes de ela estar posicionada durante a abertura. Isso adiantava em cinco ciclos o fim do tutorial pulado. Com a correção, as três variantes terminaram a transição no ciclo 3.177 e os 3.013 registros de movimento da praia coincidiram. A comparação da câmera com a mesma arte manteve as oito imagens idênticas. Os [testes da câmera](camera.md) explicam a diferença entre os ajustes disponíveis em replays e em uma partida normal.
+
+O [comparador](../analysis/rc08f/Comparar%20RC08.html) apresenta dez recortes dos 50 pares. A conferência de interface abriu as dez cenas no navegador, verificou as dimensões e testou quatro posições da divisória em cada cena. Os ensaios do jogo rodaram sem janela visível. Não houve medição de FPS no monitor nesta rodada.
+
+## RC07 e Remaster HD
+
+Consulte a [revisão artística](revisao-artistica.md) para ver as comparações, a cobertura das fases e os limites do ensaio. A RC07 usa a campanha já gravada como referência. O levantamento de imagem e áudio usa pacotes de desenvolvimento, enquanto a verificação da versão instalada mede as cenas alteradas diretamente no executável de entrega.
+
+Com a RC07 instalada, o comando correspondente é `python -B tools/verify_release.py --release rc07f`. A opção `--installation-only` deixa de fora o levantamento independente. A chave `art_review_checked` identifica a conferência desse levantamento. A chave `campaign_checked` continua falsa para a RC07 porque a campanha integral da versão instalada foi validada anteriormente na RC06b.
+
+### Resultados da RC07
+
+As [24 verificações da instalação](../analysis/rc07f/installation.json) e os quatro critérios da revisão de arte passaram. O [resultado consolidado](../analysis/rc07f/verification.json) distingue os dois executáveis pelos seus hashes. O pacote instalado e a cópia usada nas comparações curtas têm o mesmo SHA-256. O levantamento longo foi feito numa compilação de desenvolvimento com os comandos gravados anteriormente.
+
+| Ensaio | Resultado |
+|---|---|
+| Imagem da RC07 | Foram comparados 45 momentos em oito trechos, em três configurações. Preservamos os movimentos e a câmera. A [projeção do navio](../analysis/rc07f/parede.json) passou na comparação com a sombra ligada e desligada. |
+| Arte da campanha | O [índice](../analysis/rc07/arte43/review/index.json) reúne as 839 imagens previstas. Há amostras de 139 visitas e 71 cenas, além dos créditos e da volta ao laboratório. |
+| Apresentação com som | A reprodução automática em segundo plano chegou ao ciclo 552.424. As 951 capturas incluem oito pontos de cada um dos 14 filmes da rota. Os 17.062 quadros foram apresentados na ordem prevista. A [mixagem estéreo](../analysis/rc07/filmes/mix.json) cobre o título e todas as visitas. O áudio dos filmes coincidiu com os 27.297.600 pares de amostras do disco. |
+| Cenas opcionais | A gravação avançava cinco cenas do motor. Nos [ensaios separados](../analysis/rc07/filmes/cenas.json), as cinco terminaram e devolveram o controle. O treino próximo ao primeiro chefe recuperou a fala que já estava preparada ao salvar. |
+| Comandos | Dez perfis virtuais passaram em 613 amostras. A [conferência](controles.md) inclui diagonais, gatilhos, analógicos e reconexão. Faltam medições em aparelhos físicos. |
+
+**Diferença de tempo na saída de um filme.** A [comparação estrita](../analysis/rc07/filmes/final.json) registrou `complete=true` e `strict_match=false`. Nos ciclos 412.657 a 412.661, durante a saída de `H03_F`, o campo `frame_time` valeu zero. A gravação sem os filmes tinha 450. O relógio do mundo ficou parado no mesmo ponto nas duas versões. No ciclo 412.662, os dois registros voltaram a 750. Posição, câmera, vidas e trajetória coincidiram nas 517.021 amostras. Todos os tempos fora dos filmes também coincidiram. O verificador estrito dos filmes retorna código 1 por essa diferença. A conferência de arte registra a ressalva e avalia separadamente o movimento e a apresentação.
+
+O teste com filmes gravou o áudio do jogo diretamente em 48 kHz e renderizou a imagem em uma superfície fora da tela. O teste preserva a sequência de eventos, mas não mede o atraso de um alto-falante nem a taxa de quadros do perfil HD numa partida normal.
+
+## Histórico da RC06b
+
+O pacote de Windows x64 tem SHA-256 `77b88dd4cc5b47fbc63362a6956f9dde1795f3f05af5aa00f72870c055f0cbb6`. O executável da pasta PC e a cópia de teste com o disco embutido têm o mesmo hash. O jogo instalado usa um único executável. Os ensaios de gravação usaram cartões separados dos arquivos do jogador.
+
+### Resultado das campanhas
+
+A RC06b passou nos **38 critérios da versão**, incluindo os 28 critérios da instalação. Em dois processos, um com textos em inglês e outro com textos em português, o jogo completou os 23 capítulos sem mortes, reinícios ou restaurações. Cada gravação passou nos 20 critérios da campanha. Os créditos começaram no ciclo 503.617. O controle voltou no laboratório no ciclo 517.775, com 29 vidas. O último ciclo foi 518.300.
+
+As 159.601 entradas de controle coincidiram. Para cada idioma, o verificador leu os registros do jogador desde o ciclo 1.280 e confirmou 517.021 amostras consecutivas, sem repetição nem lacuna. Os 518 blocos de movimento, os marcos e a ordem das áreas coincidiram. Cada partida registrou 123 caminhos de área distintos e 138 mudanças de área.
+
+Usamos comandos gravados, o disco embutido e dois cartões de teste vazios. A execução acelerada desliga a saída 3D e de áudio e pula os filmes pré-renderizados. Os ensaios em tempo real com som e imagem cobrem trechos selecionados. A prova de campanha cobre a rota que chega aos créditos. Colecionáveis, caminhos alternativos, configurações de hardware e todas as combinações de comandos ficam fora dessa garantia.
+
+Os [resultados da auditoria](../analysis/rc06b/verification.json) acompanham as campanhas em [português](../analysis/rc06b/campanha-pt/report.json) e [inglês](../analysis/rc06b/campanha-en/report.json). As configurações e os cartões do jogador conservaram seus hashes. O estado de treino da praia foi gerado novamente para a versão instalada.
+
+### Ensaios específicos
+
+- **Abertura e legendas.** A [suíte da abertura](legendas.md) confirmou o encerramento dos filmes, a retirada do texto e a retomada da música em 12 avanços consecutivos. Oito imagens em 1080p com e sem texto permitiram medir a região das legendas. Ao assistir e ao pular, o teste confirmou o aviso de salvamento e devolveu o controle na praia.
+- **Gravação e leitura.** O teste chegou ao laboratório de gelo, gravou no cartão e abriu o jogo em outro processo, sem carregar estado rápido. As duas línguas retornaram ao laboratório com 15 vidas e a mesma assinatura de `Bank0.bin`. A [verificação visual do cartão](pt-br.md#telas-de-salvamento) compara três origens de save, mede os títulos antes e depois da seleção e confere as cinco imagens de leitura.
+- **Movimento e câmera.** Nas [três variantes de renderização](arte.md), as 2.551 amostras de personagem e câmera coincidiram. O teste do analógico cobre o centro, pequenas inclinações, diagonais e o curso completo. As posições vêm de comandos gravados.
+- **High Seas.** As dez execuções passaram nos [17 critérios](high-seas.md), com entrada normal, variações do trecho que bloqueava o progresso, morte e retorno após gravar no cartão.
+- **Arena final.** O [ensaio de desempenho](desempenho.md) separa o combate da sequência que inclui o filme. Foram testadas a entrada da arena, a morte e as retomadas específicas do capítulo 23. As 16 amostras do combate e as 40 do trecho com a cena coincidiram com a referência determinística. A partida de teste manteve cinco vidas.
+- **Retomadas e áudio.** As [47 execuções de retomada](retomadas.md) e as [verificações de áudio virtual](audio-remaster.md) documentam compilações de integração. As campanhas determinísticas preservam a trajetória anterior e desativam por padrão a mudança de câmera da morsa e os novos pontos das caldeiras. Esses dois ajustes foram testados separadamente com as regras da partida normal.
+
+## Referência histórica da RC05
 
 As duas partidas contínuas passaram pelos 23 capítulos e voltaram ao laboratório depois dos créditos. Uma usou os textos em inglês e a outra em português, ambas com o banco de voz em inglês. O seletor também foi testado pelo menu nos dois sentidos, com fechamento e reabertura para conferir a preferência gravada.
 
@@ -20,7 +149,7 @@ A campanha foi acelerada com a saída 3D, os vídeos pré-renderizados e a saíd
 
 A câmera livre, os ícones de janela e as capturas de menu e praia foram conferidos separadamente. Os testes de tela e proporção passaram em 18 verificações de geometria, 29 de execução e 22 de resultado esperado. Os cartões e as configurações anteriores do jogador mantiveram os mesmos hashes.
 
-Os resultados locais ficam em `analysis/rc05/campanha-en/report.json`, `analysis/rc05/campanha-pt/report.json` e `analysis/rc05/verification.json`. A auditoria final confirmou os 29 critérios da versão. O pacote instalado tem SHA-256 `a6489f62674b671327ed3dd21cccea2d00688ea54cc428175e7ab944312d5069`.
+Os resultados locais ficam em `analysis/rc05/campanha-en/report.json`, `analysis/rc05/campanha-pt/report.json` e `analysis/rc05/verification.json`. A auditoria final confirmou os 29 critérios da versão. O pacote da RC05 tinha SHA-256 `a6489f62674b671327ed3dd21cccea2d00688ea54cc428175e7ab944312d5069`.
 
 ## Referência histórica da RC04
 
@@ -193,7 +322,7 @@ As 840 amostras do percurso e quatro impressões digitais de quadros coincidiram
 
 ## Como conferir no projeto
 
-Na raiz do projeto, estes comandos conferem o pacote, os índices da edição americana, a gravação da campanha, os cinco percursos históricos e as vinte rotas complementares. O verificador da versão instalada lê os registros e compara a gravação com o resultado anterior. Ele não executa o jogo.
+Na raiz do projeto, estes comandos conferem o pacote, os índices da edição americana, a gravação da campanha, os cinco percursos históricos e as vinte rotas complementares. O verificador da versão instalada confere a arte, a câmera e os registros dos trechos curtos sem executar o jogo. Os dois últimos comandos conferem registros históricos.
 
 ```powershell
 python -B tools/audit_pc.py
@@ -206,20 +335,22 @@ python -B tools/ice_replays.py
 Para repetir a campanha com o executável instalado, escolha um diretório de saída novo. Essa execução ignora os controles físicos e usa um cartão vazio em uma pasta de teste. O argumento `--embedded` seleciona os dados do jogo no executável. A partida normal usa os ajustes do jogador. A execução determinística usa ajustes de referência, pula os filmes pré-renderizados e desliga a saída de áudio e o desenho 3D.
 
 ```powershell
-python -B tools/campaign_proof.py --embedded --exe "PC/Crash Twinsanity.exe" --padlog analysis/campaign-start/new-game.padlog --stop-at 518300 --finish return --out analysis/repeticao-01
-python -B tools/verify_release.py --campaign analysis/repeticao-01
+python -B tools/campaign_proof.py --embedded --exe "PC/Crash Twinsanity.exe" --padlog analysis/campaign-start/new-game.padlog --stop-at 518300 --finish return --text-language english --out analysis/repeticao-01
+python -B tools/verify_release.py --release rc06b --campaign analysis/repeticao-01
 python -B tools/campaign_proof.py --embedded --exe "PC/Crash Twinsanity.exe" --padlog analysis/campaign-start/new-game.padlog --stop-at 518300 --finish return --text-language portuguese --out analysis/repeticao-pt-01
 ```
 
-O verificador com `--campaign` compara o teste em inglês fornecido com a campanha em português registrada em `analysis/rc05/campanha-pt`. Para uma nova comparação, confira os blocos de movimento, as transições e os marcos nos dois relatórios criados pelo comando de campanha.
+O verificador com `--campaign` compara o teste em inglês fornecido com a campanha em português registrada em `analysis/rc06b/campanha-pt`. Para uma nova comparação, confira os blocos de movimento, as transições e os marcos nos dois relatórios criados pelo comando de campanha.
 
 Para repetir o teste de ícones em uma pasta nova, execute `python -B tools/test_window_icons.py --out analysis/icones-01`. O teste abre uma janela oculta, lê os ícones da janela do próprio jogo e encerra a partida automaticamente.
 
 ### Arquivos de regressão
 
+O [inventário da RC06b](../analysis/rc06b/intermediarios.jsonl) registra 913 arquivos intermediários movidos para uma pasta externa de backup, incluindo o executável da RC06. Os 19,18 GB permanecem no mesmo disco. Cinco cópias de teste redundantes, que somavam 6,79 GB, foram removidas após comparar os hashes com os exemplares preservados. A cópia da instalação da RC05 está em `E:\Backup Twinsanity - versao anterior\RC05\PC`. Para recuperar uma captura bruta antiga, consulte os campos `Origem` e `Destino` do inventário.
+
 Os replays por capítulo usam versões específicas do jogo. Para repetir esses testes antigos, o executável anterior está no backup local da versão anterior, em `PC\TwinsanityRust.exe`. Os arquivos `analysis/historico-testes.zip` e `analysis/regressao-legado.zip` conservam comandos, relatórios e dados de comparação. Os arquivos compactados guardam os caminhos relativos à pasta `analysis`. Eles não são necessários para jogar. Para examinar uma tentativa, extraia apenas os dados dela em uma pasta separada. Para comparar o trecho de High Seas com a RC03, restaure os logs correspondentes de `regressao-legado.zip` nos caminhos originais, sem sobrescrever arquivos novos.
 
-A maioria dos estados temporários, as cópias de cartões de teste, os mapas de colisão descartáveis e as imagens intermediárias foram removidos. As instruções históricas que esperavam as pastas de tentativas originais podem exigir a recriação da tentativa. Os comandos acima usam as provas mantidas nesta versão.
+Nas versões anteriores, a maioria dos estados temporários, as cópias de cartões de teste, os mapas de colisão descartáveis e as imagens intermediárias foram removidos. As instruções históricas que esperavam as pastas de tentativas originais podem exigir a recriação da tentativa. Os comandos acima usam as provas mantidas nesta versão.
 
 Para orientar os percursos, foram consultados o [guia no SuperCheats](https://www.supercheats.com/playstation2/walkthroughs/crashtwinsanity-walkthrough02.txt) e a [discussão de estratégias no GameFAQs](https://gamefaqs.gamespot.com/ps2/920120-crash-twinsanity/answers/150907-what-is-the-best-strategy-for-nsanity-island). As medições acima vêm de execuções locais.
 

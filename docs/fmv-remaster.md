@@ -1,6 +1,35 @@
 # Reconstrução de cor das cenas pré-renderizadas
 
-A versão Windows agora interpola a cor entre duas amostras vizinhas do MPEG-2. Isso reduz os degraus de cor que se repetiam a cada duas colunas, especialmente em contornos coloridos. A resolução continua sendo a do disco. O tratamento não recupera detalhes descartados pela compressão.
+## Upscale da RC12
+
+Na [comparação da abertura](../analysis/rc12/Comparar%20RC12.html), use **Ilha**, **Emblema** e **Árvore** para os três planos completos de `H01_A.PSS`. **Cabana**, **Corações** e **Luva** mostram os recortes. A divisória coloca a RC11 e a RC12 no mesmo instante, nos ciclos 3.938, 4.290 e 4.630. O vídeo de origem mede 512 × 288. No perfil HD o renderizador recebe 2.048 × 1.152, como na RC11. O ganho desta versão está no tratamento dos contornos durante a ampliação.
+
+O filtro ajusta o contraste local em duas escalas no quadro intermediário e limita a correção pelos valores vizinhos. Não gera personagens, objetos ou novos quadros de filme. O desfoque de fundo e os limites de detalhe do vídeo comprimido permanecem. Para comparar com a RC11, inicie o jogo com `TE_MOVIE_DETAIL=0` e a mesma escala. Reinicie sem essa variável para voltar ao padrão.
+
+O [teste do filtro](../analysis/rc12/cinema/test1/report.json) usou quatro quadros por arquivo nos 22 vídeos. No [teste de reprodução](../analysis/rc12/filmes/report.json) da abertura, a trilha estéreo antes da saída de áudio coincidiu byte a byte com a versão anterior. As legendas apareceram nas mesmas marcações e a reprodução voltou à partida. As resoluções por perfil e os comandos de teste abaixo continuam válidos.
+
+## Reprodução na RC11
+
+Abra [Ilha e Estátua no comparador](../analysis/rc11/Detalhes%20RC11.html) para ver duas cenas com os tratamentos da RC10 e da RC11. O jogo trabalha sobre cada quadro decodificado do disco. Antes de ampliar, atenua as descontinuidades de blocos MPEG em áreas de pouco contraste, suaviza as linhas alternadas em contornos móveis e recupera o contraste local com limites de luminosidade. A compressão do disco ainda limita o detalhe, sobretudo em objetos muito pequenos ou em movimento rápido.
+
+| Vídeos | Resolução original | Imagem enviada ao renderizador no perfil HD |
+|---|---:|---:|
+| 13 | 512 × 288 | 2.048 × 1.152 |
+| 3 | 512 × 448 | 1.024 × 896 |
+| 6 | 640 × 480 | 1.280 × 960 |
+
+Com escala interna 2×, a ampliação é de 2× para todos os filmes. A partir de 3× vale a tabela acima. O modo leve mantém o tamanho original. A apresentação conserva a proporção dos vídeos. Para repetir o tratamento da RC10, defina `TE_MOVIE_RESTORE=0` antes de iniciar. A ISO e a trilha sonora permanecem intactas.
+
+O [teste do filtro](../analysis/rc11/video/report.json) leu quatro quadros de cada vídeo. O [teste de reprodução](../analysis/rc11/filmes/report.json) usou o pacote de Windows com o perfil em português, verificou três filmes da abertura e as legendas de H01_A e confirmou o retorno ao jogo. Para repetir com pastas de saída novas, use o ambiente de compilação do projeto.
+
+```powershell
+python -B tools/test_movie_restore.py --iso $env:TWINSANITY_ISO --out analysis/teste-filtro
+python -B tools/test_audio_sync.py --suite movies --hd-movies --text portuguese --exe 'PC/Crash Twinsanity.exe' --out analysis/teste-abertura
+```
+
+## Conversão de cor
+
+A versão Windows interpola a cor entre duas amostras vizinhas do MPEG-2. Isso reduz os degraus de cor que se repetiam a cada duas colunas, especialmente em contornos coloridos. Essa etapa trabalha na resolução do disco.
 
 ## Escopo
 

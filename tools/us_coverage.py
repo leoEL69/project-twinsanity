@@ -53,8 +53,18 @@ def main():
     ensure(named['index']==digest(A/'ee-rust/functions.tsv') and (A/folder/named['database']).exists(),'índice do IDA')
     ensure(named['direct']==len(all_cpu),'ligações IDA')
     linked=meta('pc-link.json')
-    bridge=meta(folder+'/summary.json')
-    ensure(bridge['rust_index_sha256']==digest(ROOT/'native/build-pc/rsgen/functions.tsv'),'índice da versão de PC')
+    # A edição americana não mudou. O novo módulo de PC pode ter movido as
+    # funções para outras linhas e outros objetos Rust desde a anotação.
+    rust_hash=digest(ROOT/'native/build-pc/rsgen/functions.tsv')
+    current=next((p for p in ('rc12/map','rc11/map','rc10/map','rc09/map','rc08f/map','rc07f/map','rc06b/map','rc06/map',folder) if (A/p/'summary.json').is_file()
+                  and meta(p+'/summary.json')['rust_index_sha256']==rust_hash),None)
+    ensure(current is not None,'índice da versão de PC')
+    bridge=meta(current+'/summary.json')
+    if current!=folder:
+        def pairs_for(path):
+            rows=table(path+'/usa.tsv')
+            return sorted((r['usa_addr'],r['pal_addr'],r['rust_symbol']) for r in rows)
+        ensure(pairs_for(current)==pairs_for(folder),'correspondências alteradas desde a anotação')
     ensure(bridge['rust_defined']==linked['game_functions']==linked['rust_definitions'],'módulo do jogo')
     ensure(bridge['imports']==linked['platform_imports'],'importações da plataforma')
     ensure(bridge['strict_matches']==named['comments']==len(table(folder+'/usa.tsv')),'correspondências do IDA')
@@ -68,7 +78,7 @@ def main():
       iop=dict(functions=len(iop),modules=mod['modules'],function_bytes=mod['bytes'],section_bytes=irxtext,outside=irxtext-mod['bytes']),
       vu=vu,ida=named,code_comparisons=dict(integer=basic['cases'],memory_and_control=mem['cases'],excluded=sum(mem['excluded'].values()),
       scalar=sum(x['cases'] for x in fp['native']['vectors']),helpers=fp['scalar_helpers']['count'],iop=meta('iop-rust/checks.json')['vectors'],vu=cp['total']),
-      pc_module=dict(functions=linked['game_functions'],rust=linked['rust_definitions'],references=bridge['strict_matches'],sha256=linked['sha256']),
+      pc_module=dict(functions=linked['game_functions'],rust=linked['rust_definitions'],references=bridge['strict_matches'],sha256=linked['sha256'],folder=current),
       scope='Inventário estático e comparações parciais. O jogo para PC usa o módulo derivado da edição europeia. A campanha tem avaliação separada.')
     (A/'us-coverage.json').write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf8')
     print('EE',len(all_cpu),'IOP',len(iop),'pares VU',len(pairs),'IDA',named['database'])

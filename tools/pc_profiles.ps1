@@ -20,8 +20,8 @@ if (!(Test-Path -LiteralPath $low)) {
         'video.scale = 1'
         'video.texture_filter = bilinear'
         'video.vsync = off'
-        'video.frame_rate = 60'
-        'video.interp = off'
+        'video.frame_rate = auto'
+        'video.interp = on'
     )
     [IO.File]::WriteAllLines($low, $config, [Text.UTF8Encoding]::new($false))
 }
@@ -32,12 +32,32 @@ if (!(Test-Path -LiteralPath $localized)) {
         'game.text_language = portuguese'
         'game.speech_language = english'
         'game.slide_steering = retail'
+        'video.frame_rate = auto'
+        'video.interp = on'
     )
     [IO.File]::WriteAllLines($localized, $config, [Text.UTF8Encoding]::new($false))
 }
+$remaster = Join-Path $userdata 'remaster.ini'
+if (!(Test-Path -LiteralPath $remaster)) {
+    $config = @(
+        'game.text_language = portuguese'
+        'game.speech_language = english'
+        'game.slide_steering = retail'
+        'video.aspect = 16:9'
+        'video.fullscreen = borderless'
+        'video.fit_mode = fit'
+        'video.scale = 4'
+        'video.texture_filter = bilinear'
+        'video.vsync = off'
+        'video.frame_rate = auto'
+        'video.interp = on'
+    )
+    [IO.File]::WriteAllLines($remaster, $config, [Text.UTF8Encoding]::new($false))
+}
 $profiles = @(
+    @{ Name = 'Remaster HD'; Description = 'PT-BR, tela cheia 16:9, renderização 4x e FPS automáticos'; Options = '--config userdata/remaster.ini' }
     @{ Name = 'Jogar em PT-BR'; Description = 'Menus em português e áudio original'; Options = '--config userdata/bilingue.ini' }
-    @{ Name = 'Modo leve'; Description = 'Perfil separado em português com escala 1x e 60 FPS'; Options = '--config userdata/leve.ini' }
+    @{ Name = 'Modo leve'; Description = 'Perfil separado em português com escala 1x e FPS automáticos'; Options = '--config userdata/leve.ini' }
 )
 $shell = New-Object -ComObject WScript.Shell
 foreach ($profileInfo in $profiles) {
