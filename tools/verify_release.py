@@ -430,17 +430,32 @@ def campaign_language(folder, meta, language):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release", choices=("rc04", "rc05", *REMASTER, "rc07f", "rc08f", "rc09", "rc10", "rc11", "rc12"), default="rc12")
+    parser.add_argument("--release", choices=("rc04", "rc05", *REMASTER, "rc07f", "rc08f", "rc09", "rc10", "rc11", "rc12", "rc13", "rc14", "rc15", "rc16", "rc17", "rc18", "rc19", "rc20", "rc21", "rc22", "rc23", "rc24"), default="rc24")
     parser.add_argument("--campaign", type=Path, help="Override the English campaign or single replay (RC04)")
     parser.add_argument("--installation-only", action="store_true",
                         help="Skip the long replays and do not assert story completion.")
     args = parser.parse_args()
     rc = BASE / args.release
-    if args.release == "rc12":
+    if args.release in ("rc12", "rc13", "rc14", "rc15", "rc16", "rc17", "rc18", "rc19", "rc20", "rc21", "rc22", "rc23", "rc24"):
         if args.campaign:
             parser.error("Use campaign_proof.py for an independent campaign replay.")
-        from verify_rc12 import verify as verify_rc12
-        audit = verify_rc12(installation_only=args.installation_only)
+        if args.release in ("rc18", "rc19", "rc20", "rc21", "rc22", "rc23", "rc24"):
+            from functools import partial
+            from verify_rc18 import verify as verify_desktop
+            verify_package = partial(verify_desktop, release=args.release)
+        elif args.release == "rc17":
+            from verify_rc17 import verify as verify_package
+        elif args.release == "rc16":
+            from verify_rc16 import verify as verify_package
+        elif args.release == "rc15":
+            from verify_rc15 import verify as verify_package
+        elif args.release == "rc14":
+            from verify_rc14 import verify as verify_package
+        elif args.release == "rc13":
+            from verify_rc13 import verify as verify_package
+        else:
+            from verify_rc12 import verify as verify_package
+        audit = verify_package(installation_only=args.installation_only)
         print(json.dumps(audit, indent=2))
         return int(not audit["ok"])
     if args.release in ("rc07f", "rc08f", "rc09", "rc10", "rc11"):

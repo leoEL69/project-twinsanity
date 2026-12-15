@@ -2,6 +2,19 @@
 
 O objetivo é jogar nativamente no Windows com teclado, mouse ou controle, preservando o estilo, o humor e o ritmo do original. A [validação](validacao.md) separa campanhas gravadas, testes de retomada e medições com imagem e som.
 
+## Estabilidade na RC14
+
+- [x] Suavizar o enquadramento em saltos, passagens estreitas e transições de canto.
+- [x] Corrigir o escurecimento intermitente das superfícies com reflexo nos quadros interpolados.
+- [x] Reduzir conversões de vértices e chamadas de desenho no Windows. [Conferir desempenho](desempenho.md).
+
+## Remaster HD na RC13
+
+- [x] Separar **Texturas** e **Resolução** em **Opções de vídeo**, com limite de 16× e troca durante a partida.
+- [x] Adicionar **Bicúbico** e **Nítido** ao filtro de ampliação.
+- [x] Melhorar os contornos do logo, das ilustrações de fase e dos ícones com os desenhos de origem.
+- [x] Ajustar a câmera no percurso de *Totem Hokum*, na saída de portas e nos quadros interpolados. [Comparar](../analysis/rc13/comparacao.html).
+
 ## Remaster HD na RC12
 
 - [x] Oferecer o início da fase e os [pontos de retorno](checkpoints.md) pelo menu do jogo em português e inglês.

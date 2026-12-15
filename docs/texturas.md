@@ -1,6 +1,10 @@
 # Reconstrução de texturas no PC
 
-Na RC12 a ampliação chega a **16× por eixo**. O carregador identifica 571 texturas de cenário, 34 páginas de personagens e acessórios e 63 páginas da interface. Ele confere a assinatura dos pixels após decodificar a paleta. O tratamento fica definido ao iniciar o jogo. Para trocar o perfil, reinicie com a escala ou a opção desejada.
+Em **Opções → Opções de vídeo → Texturas**, escolha **Auto, 1×, 2×, 4×, 8× ou 16×**. A mudança é salva no perfil e as texturas já carregadas são atualizadas em lotes enquanto o jogo roda. Com 1× o jogo mantém os pixels de origem. Os outros valores fixam o limite de ampliação por eixo. A linha **Resolução** continua a controlar a resolução interna da cena.
+
+Em **Filtro**, use **Original** para respeitar a escolha de cada material ou **Sem filtro** para ver os pixels. **Bilinear** mistura os vizinhos, **Bicúbico** suaviza as transições e **Nítido** preserva bordas mais marcadas. Os dois últimos atuam na ampliação das superfícies 3D. A diferença é mais fácil de ver ao se aproximar de uma superfície com textura pequena.
+
+Quem edita o perfil com o jogo fechado pode usar `video.texture_scale = 16x` e `video.texture_filter = sharp`. Os valores de filtro aceitos no arquivo são `title`, `point`, `bilinear`, `bicubic` e `sharp`. O modo **Auto** segue a resolução inicial da sessão na tabela abaixo. O carregador identifica 571 texturas de cenário, 34 páginas de personagens e acessórios e 63 páginas da interface pela assinatura dos pixels após decodificar a paleta.
 
 | Escala de vídeo inicial | Tratamento padrão das texturas |
 |---|---|
@@ -64,6 +68,10 @@ Cortex usa duas páginas de 128 × 128 muito parecidas, com assinaturas diferent
 Nos outros atlas, o contraste das costuras, inscrições e contornos é limitado pela luminosidade dos vizinhos. O acabamento atua só no RGB de áreas opacas e conserva o alfa da reconstrução. A intensidade cai no primeiro mipmap e o acabamento é desligado nos seguintes. A página compacta de Cortex com transparência usa a reconstrução em 2× em toda a cadeia de níveis.
 
 O [refinamento da malha](modelos.md) arredonda volumes como o nariz e preserva as coordenadas de cada lado das costuras. A pintura da íris melhora o contorno da pupila, enquanto a borda externa do olho ainda acompanha os polígonos do rosto. Os dois recursos podem ser comparados separadamente.
+
+## Interface da RC13
+
+Com limite de 8× ou 16×, o [filtro de contornos](../native/platform/nativeee/host/interface_contours.h) acompanha as diagonais das ilustrações e dos ícones. Leva em conta a transparência nas bordas e preserva a arte, a paleta e a posição de cada elemento. Os glifos mantêm a ampliação própria das fontes. É possível conferir o [logo do título](../analysis/rc13/entrega/ui/titulo/titulo.png) e a [pausa em Totem Hokum](../analysis/rc13/entrega/ui/pausa/pausa.png) lado a lado com o tratamento anterior. As dimensões físicas são iguais nos dois lados. O ganho está no acabamento das bordas. Detalhes que já se perderam na imagem pequena continuam limitados.
 
 ## Interface da RC12
 

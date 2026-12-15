@@ -1,5 +1,255 @@
 # Crash Twinsanity • validação do port para PC
 
+## v1.0.0 · Verificações para Windows x64
+
+Os relatórios locais usam o identificador interno `rc24`. A referência é a RC23. O ZIP de distribuição traz apenas o executável. O SHA-256 do executável extraído é `1a3b21fbc0f01b1f68e61c09942dd03cf8b729fbc97831e3ee7782e228357bd4`. O do arquivo ZIP é `2fac4bfb616f081ed8fbef20b6f7eb48eb7e40e3811833b28384869560524447`.
+
+### Reflexos do robô e consistência entre execuções
+
+Na RC23, duas repetições de uma sequência de 32 quadros divergiram nos quadros 14980 e 14999, apesar de os 214 registros de posição e câmera coincidirem. A variação também ocorreu com a preparação paralela de malhas desativada. Os dados enviados para desenho eram idênticos. O problema foi reproduzido em uma Radeon RX 9060 XT.
+
+A versão para Windows identifica materiais com um passe de reflexo que usa a mesma geometria da base. Os dois passes seguem o mesmo caminho de profundidade. O programa de fragmentos escreve o valor de profundidade interpolado, sem arredondamento adicional. O reflexo continua ativo. O teste do cache intercala materiais com e sem essa marca, mantendo os mesmos parâmetros do shader.
+
+- O teste dirigido comparou 33 quadros em 15 rodadas. As 495 imagens coincidiram entre as execuções, incluindo três rodadas sem o caminho RAW.
+- No executável empacotado, oito rodadas consecutivas dos quadros 14976 a 15007 deram os mesmos 32 hashes e as mesmas 214 amostras por rodada. O verificador exige pelo menos cinco rodadas e cruza o quadro 14986 com o ensaio de combate.
+- Na primeira comparação dos seis trechos, a RC23 variou em 118 pixels no quadro 16030. As três variantes da v1.0.0 coincidiram com a referência arquivada da RC23. Uma segunda execução completa manteve o critério de igualdade estrita e coincidiu nos 48 quadros e nas 1.331 amostras por variante.
+
+Para repetir o teste dirigido em uma cópia de desenvolvimento com o pacote, os estados do trono e os comandos da partida disponíveis localmente, use uma pasta de saída nova.
+
+```powershell
+python -B tools/test_cortex_repeat.py --release rc24 --out analysis/rc24/repeticao-local --runs 8
+```
+
+### Câmera, geometria e captura
+
+- Nos troncos da praia, o giro automático em repouso foi de 0°. Na órbita manual o maior passo foi de 2,115° e a menor distância foi de 5,4313 unidades. O teste incluiu movimento fino, diagonais, repouso e o curso completo do analógico. As rotas dirigidas, as abelhas, as engrenagens, a escola e os saltos fazem parte dos testes de regressão.
+- As variantes SSE2 e AVX2/FMA coincidiram com a referência escalar em 6.144 casos e 509.628 vértices. Os filtros original, bilinear e nítido coincidiram com suas referências em 16 imagens por filtro com escala interna 4× e texturas 16×.
+- A reprodução de controle na RC22 descartou 15 desenhos durante a liberação de texturas. A v1.0.0 preservou todos e coincidiu com o controle sem descartes nos sete quadros examinados.
+- Os testes de retomada repetiram 16 partidas a 50 Hz e 16 a 60 Hz. Cada uma verificou 32 campos do relógio.
+
+### Instalação e verificações finais
+
+As 162 verificações do pacote e as 164 verificações da cópia instalada passaram. Entre os 40 arquivos comparados com o backup feito após a partida, mudaram apenas o executável e o estado de treino da praia. Os cartões e os arquivos de configuração coincidiram com a cópia anterior. A verificação não exige que o ensaio suplementar de vídeo externo em um núcleo físico consiga codificar em tempo real.
+
+O teste do atalho Original 60 FPS abriu uma cópia do perfil do usuário em janela oculta e restaurou um estado do Mecha. A primeira retomada teve um intervalo inicial de 209,90 ms e uma espera de 199,38 ms pela imagem restaurada. A repetição teve intervalo máximo de 21,53 ms desde o início. Ambas completaram os 456 quadros sem campos extras ou perdidos, com média de 60,00 FPS após o aquecimento.
+
+Os resultados cobrem percursos selecionados. A validação desta versão não repetiu a campanha inteira. Consulte [as medições de desempenho](desempenho.md) para as condições de captura e os limites do teste.
+
+Os links históricos para `analysis` e atalhos `.lnk` nas seções a seguir apontam para arquivos da máquina de desenvolvimento. Essas evidências locais ficam fora do repositório e do ZIP do jogo.
+
+## RC23 · Verificações de imagem, câmera e tempo
+
+- **Imagem e movimento.** Na [comparação completa](../analysis/rc23/pictures/report.json), os quatro caminhos coincidiram em 48 quadros de 1920 × 1080 e em 1.331 amostras por caminho. Foram comparados a RC21 e os caminhos da RC23 com AVX2/FMA e duas variantes SSE2. Os [testes dos filtros](../analysis/rc23/final/stream/report.json) comparam 16 imagens por filtro em escala 4× e texturas 16×.
+- **Ressalva visual.** Uma [passagem anterior](../analysis/rc23/pictures-parallel/report.json) divergiu em 327 pixels na articulação do robô ao fundo no quadro 14986 do Cortex. Houve variações localizadas nesse quadro também nas versões de referência. As posições coincidiram. A causa dessa variação intermitente segue em aberto.
+- **Texturas em 16:9.** A reprodução síncrona aguardou o fim do desenho para liberar texturas. O [teste dirigido](../analysis/rc23/retire/report.json) da perseguição passou de 15 comandos descartados a zero em 1.568.607 envios. Os sete quadros comparados coincidiram com a renderização em outra thread. Os descartes anteriores não mudavam os pixels visíveis nessa amostra.
+- **Câmera.** Os testes de saída de salas, troncos, salto, abelhas, inversão e órbita foram repetidos. A revisão de desempenho preserva os controles e a lógica de câmera. O [teste do relógio](../analysis/rc23/resume/report.txt) conferiu 32 ciclos de partida e retomada a 50 e 60 Hz.
+- **Reprodução.** O [kit para outro computador](../analysis/rc23/Medir-combates-RC23.zip) contém os estados dos seis trechos e o medidor. Requer o executável da RC23. Use os perfis Original e Leve separadamente. Para aferir transmissão, compare rodadas com e sem o programa de transmissão no mesmo computador. O medidor mantém os relatórios locais.
+
+A [auditoria da candidata](../analysis/rc23/final/staged.json) passou em 161 verificações. A primeira auditoria sinalizou uma alteração de configuração enquanto a RC21 estava em uso. O [registro anterior](../analysis/rc23/antes-da-instalacao/auditoria-anterior.json) e a configuração alterada foram preservados antes de atualizar a referência. O teste da [cópia separada](../analysis/rc23/final/pacote/Original%2060%20FPS.lnk) confirmou escala 1×, proporção 4:3, configuração de 60 Hz e 456 apresentações no Mecha, sem campos extras.
+
+A RC23 substituiu a RC21 na pasta PC. A [verificação da instalação](../analysis/rc23/final/verification-clean.json) passou nos 163 itens após a limpeza. A comparação dos 40 arquivos com a cópia feita após a última partida confirmou que mudaram somente o executável e o treino da praia. O teste do atalho Original conferiu os 456 quadros do Mecha e a configuração de vídeo. Estados rápidos F5 de outras compilações são incompatíveis. Use **Carregar jogo** para retomar a campanha pelo cartão.
+
+A limpeza conservou os relatórios de versões anteriores e as referências usadas pela validação atual. Parte das imagens brutas, dos binários intermediários, dos estados automáticos de testes e dos arquivos de áudio temporários das versões antigas foi removida. Para repetir ensaios antigos que dependam desses arquivos, gere novamente os dados da versão correspondente.
+
+## RC21 · O que foi conferido
+
+A [comparação de desempenho](../analysis/rc21/combates.html) usa os seis trechos com eventos registrados, os mesmos comandos por trecho e estados específicos de cada binário. O ensaio principal é individual. Os ensaios de sobrecarga usam outras instâncias concorrentes e conjuntos distintos de CPUs lógicas. Veja os [resultados e limites](desempenho.md) antes de comparar as versões.
+
+- **Imagem e trajetória.** Em 1080p, os quatro caminhos testados produziram as mesmas 48 imagens e 1.331 amostras de posição, velocidade, câmera e relógio por caminho. Foram comparados a RC20, a RC21 com AVX2/FMA e as duas variantes da RC21 com SSE2 e envio dinâmico de vértices. Os filtros original, bilinear e nítido tiveram 16 imagens idênticas cada em escala 4× e texturas 16×.
+- **Sombras.** Cada um dos três caminhos (escalar, SSE2 e AVX2/FMA) conferiu 65.536 sombras e 16.384 vistas de partículas. A verificação da geometria também inclui 509.628 vértices por modo. A exportação de diagnóstico conferiu 16 quadros RGB com inversão vertical, largura irregular e último bloco incompleto. Também rejeitou oito entradas truncadas.
+- **Câmera.** A verificação considera separadamente ângulos, distância e identidade do movimento do personagem. Foram conferidos a praia, os troncos, os saltos, a passagem das abelhas com as duas inversões, a perseguição, os corredores da escola, a engrenagem, a fenda e a mola.
+- **Contagem dos quadros.** O medidor confere a sequência desde a primeira apresentação, a meta de 60 Hz, o contador do relógio e os tempos do arquivo `frames.csv`. Nenhum quadro reapresentado conta para atingir a meta nessa série. Um ensaio pode ter todos os quadros em ordem e ainda conter atrasos. O relatório inclui os atrasos e o primeiro intervalo separadamente. O tempo de inicialização da janela está no campo `initial_black_swap_ms` do relatório local.
+
+### Como comparar uma transmissão no PC de destino
+
+O [kit de medição da RC21](../analysis/rc21/Medir-combates-RC21.zip) inclui os seis estados, os comandos e o medidor. Use o executável correspondente da RC21 ao lado do arquivo `medir_combates.ps1`. Cada cena usa um cartão de teste. O medidor não grava nem transmite a tela e não envia dados. O relatório permanece na máquina e inclui CPU, adaptador gráfico, memória, perfil e janela.
+
+Execute uma vez antes da transmissão e uma vez durante a transmissão, mantendo o perfil e a janela. As duas rodadas salvam resultados em pastas separadas. O modo de comparação usa os dois caminhos e não abre o jogo.
+
+```powershell
+.\medir_combates.ps1 -Perfil Original
+.\medir_combates.ps1 -Base 'pasta sem transmissão' -Transmissao 'pasta com transmissão'
+```
+
+Para testar apenas a perseguição, use `-Trecho chase`. O perfil `Leve` seleciona 16:9 e filtro bilinear. O perfil `Original` seleciona 4:3, texturas 1× e filtro do jogo. Se o processador gráfico, o perfil, a versão ou o tamanho da janela forem diferentes, o comparador avisa. Confira a linha de campos e ciclos para distinguir os atrasos com avanço extra da simulação. Uma diferença na última amostra de posição também é indicada quando os percursos acabam no mesmo ciclo.
+
+### Instalação e teste do executável
+
+A [verificação da instalação](../analysis/rc21/final/install.json) passou nos quatro itens e a [verificação completa](../analysis/rc21/final/verification.json) passou nos 144 itens. Dos 40 arquivos da pasta PC, mudaram apenas o executável e o estado de treino da praia. Os dois atalhos mantiveram os perfis esperados. As configurações e os cartões de memória conferem com o backup da RC20.
+
+Uma partida de teste do Mecha com o executável instalado usou os argumentos do atalho Original, janela oculta em 1920 × 1080, som desativado e cartão separado. O primeiro intervalo foi de 28,03 ms. Depois do aquecimento, a média foi de 60,00 FPS e o pior intervalo foi de 16,87 ms. O jogo apresentou 456 quadros sem repetição nem avanço extra do relógio. Esse teste é separado das capturas da série principal.
+
+## RC20 · Saída de vídeo e tempo dos quadros
+
+O [relatório da RC20](../analysis/rc20/combates.html) compara a captura dos seis trechos de combate com a RC19. Também mostra o perfil leve com a saída em 1920 × 1080 e codificação de outro vídeo, além de testes de captura do próprio jogo com codificação pela CPU e pela GPU. A [análise de desempenho](desempenho.md) distingue os resultados após o aquecimento das medidas desde a abertura de cada estado.
+
+### Instalação e atalhos
+
+O [atalho Original 60 FPS](../Original%2060%20FPS.lnk) seleciona 4:3, escala interna e texturas 1×, filtro original e VSync desligado. O [Modo leve 60 FPS](../Modo%20leve%2060%20FPS.lnk) usa 16:9 e filtro bilinear. O executável mantém as preferências anteriores quando é aberto diretamente. Na criação do novo perfil, a precisão da câmera e o mapeamento de botões foram copiados do perfil principal. O script de criação foi testado no Windows PowerShell 5.1 e no PowerShell 7.
+
+Os quatro testes de instalação passaram. A [verificação completa](../analysis/rc20/final/verification.json) registrou **114 de 116** verificações positivas. As duas falhas de desempenho e trajetória pertencem à mesma captura de diagnóstico nos troncos. Foram preservadas após as três confirmações. A RC20 foi instalada com essa ressalva. A comparação com o backup da RC19 conferiu 39 arquivos preexistentes. Apenas o executável e o estado de treino da praia foram atualizados. O novo arquivo `original60.ini` é independente dos demais. Os cartões da campanha e as configurações anteriores mantiveram os mesmos hashes.
+
+O teste com o executável instalado usou os argumentos do novo atalho e uma cópia do perfil, com cartões isolados e saída oculta de 1920 × 1080. No trecho do Mecha foram apresentados os 456 quadros esperados, sem avanço extra do relógio. O intervalo máximo foi 28,45 ms incluindo o carregamento e 16,83 ms no recorte. A média do recorte foi 60,00 FPS. A medição dispensa transmissão e usa áudio simulado.
+
+### Medir no PC de destino
+
+O [kit da RC20](../analysis/rc20/Medir-combates-RC20.zip) traz o medidor, os estados e os comandos das seis cenas. O executável fica separado. Extraia o kit e coloque uma cópia de `Crash Twinsanity.exe` da RC20 ao lado de `medir_combates.ps1`. Na pasta extraída, rode uma vez sem transmissão e uma segunda vez durante o compartilhamento de tela. Mantenha o mesmo perfil nas duas rodadas.
+
+```powershell
+.\medir_combates.ps1 -Perfil Original
+```
+
+Use `-Perfil Leve` para 16:9 e filtro bilinear ou `-Trecho nina` para medir somente a Nina. Na árvore de desenvolvimento, o comando equivalente é `.\tools\medir_combates.ps1 -Perfil Original`. O medidor usa cartões de teste isolados e confere a versão e os comandos antes de abrir o jogo. Por padrão cada cena roda em janela visível com áudio. A opção `-Oculto` desliga o áudio e exige que o motor confirme a superfície de 1920 × 1080. Com `-WhatIf` o script só valida os arquivos.
+
+Cada pasta de resultados inclui o resumo, o modelo da CPU, a memória visível ao sistema, o adaptador de vídeo e os registros de cada cena. O medidor não grava nem transmite a tela. O mínimo móvel usa 60 intervalos consecutivos. O recorte exclui os primeiros 120 quadros e os dez finais. As colunas de total incluem cada quadro desde o carregamento.
+
+### Integridade
+
+- Os testes da projeção mantiveram 509.628 vértices iguais nos caminhos escalar, SSE2 e AVX2/FMA. O teste de cadência cobre a retomada com o primeiro quadro sem referência de tempo, trocas de modo e interrupções do relógio.
+- A comparação de combate em 1080p cobre 48 quadros, oito por trecho, e 1.331 amostras de posição, velocidade e câmera por caminho. A RC19 e os dois caminhos de uso normal da RC20 coincidiram. Na primeira execução simultânea, o caminho antigo de diagnóstico `dynamic-explicit` apresentou uma diferença de imagem no ciclo 14.986 do Cortex. O teste isolado e a repetição dos seis combates com salvamento das imagens coincidiram integralmente nos quatro caminhos. O relatório original permanece em `analysis/rc20/pictures/report.json`, com as repetições em `isolated` e `repeat`. A causa da divergência no controle permanece indeterminada.
+- Os cinco percursos da câmera verificam o controle em repouso, o movimento e os saltos nos troncos. Também foram conferidas as abelhas, a inversão, as engrenagens, a escola, a mola e a fenda. As 48 imagens de teste dos três filtros, com escala interna 4× e texturas 16×, coincidiram nas comparações.
+- A [primeira captura dos troncos](../analysis/rc20/final/capture/report.json) falhou em desempenho e trajetória. A primeira auditoria comparava as posições finais das repetições com a da rodada que travou. A verificação atual compara todas as rodadas com o controle sem captura e com a codificação externa, incluindo 164 amostras por percurso e o relógio. A auditoria completa continua marcando as duas falhas da primeira rodada. O campo `confirmed_720p` indica se as três repetições posteriores passaram individualmente pelos critérios de integridade, desempenho e trajetória.
+- O teste de desempenho usa os registros de apresentação e os eventos observados em cada combate. Uma medição íntegra ainda pode conter picos reais. A verificação da sequência e das configurações é separada dos resultados de desempenho.
+
+Para conferir a instalação, execute `python -B tools/verify_release.py --release rc20`. Para reconstruir os gráficos, execute `python -B tools/report_combat.py --release rc20`.
+
+## RC19 · Grupos de inimigos, chefes e compatibilidade
+
+A RC19 usa os seis roteiros e os ciclos descritos na seção da RC18. Os [resultados de desempenho](desempenho.md) separam a primeira rodada, as repetições com a Nina, os testes com codificação externa e as medições com afinidade reduzida. O [relatório interativo](../analysis/rc19/combates.html) inclui os picos desde o primeiro quadro. Os testes foram direcionados aos combates, ao desenho e aos percursos da câmera. A campanha completa já havia sido percorrida.
+
+### Repetir os combates
+
+Na raiz do projeto, execute no PowerShell com o jogo fechado.
+
+```powershell
+.\tools\medir_combates.ps1
+```
+
+O [medidor](../tools/medir_combates.ps1) verifica a versão, os estados e os comandos gravados antes de abrir o jogo. Cada cena usa uma pasta e um cartão de teste próprios. A execução normal abre janelas com áudio, em 16:9, com o perfil leve a 60 Hz. Use `-Trecho basicos` para as formigas, a perseguição e o Cortex ou selecione `ants`, `chase`, `dingodile`, `nina`, `cortex` ou `mecha`. A opção `-Oculto` mede sem janela visível e sem áudio. `-WhatIf` confere as entradas sem iniciar o jogo.
+
+Para comparar a carga da transmissão, execute os mesmos trechos duas vezes na máquina de destino, com a transmissão desligada e ligada. O medidor não abre uma transmissão. Ele salva `resumo.txt`, `resumo.json`, `frames.csv` e `game.log` em uma pasta por rodada. Confira se a sequência ficou íntegra e compare o P99 e o pior intervalo. Por padrão os resultados do projeto ficam em `analysis/rc19/teste_medidor`.
+
+### Testes de regressão
+
+- `tools/test_combat_render.py` repetiu os seis combates com relógio fixo na RC18, na RC19 com AVX2 e FMA e na RC19 com SSE2 e buffers dinâmicos. Coincidiram as 48 imagens selecionadas e os 1.331 registros de personagem e câmera de cada execução completa.
+- `tools/test_pc_mesh.ps1` comparou o caminho escalar aos caminhos SSE2 e AVX2 com FMA. Em 6.144 casos coincidiram 73.097 chamadas de desenho e 509.628 vértices de 34 bytes. Os três modos de visibilidade passaram em 288 mil casos cada.
+- A expansão de 512.008 desenhos e 11.345.832 triângulos coincidiu byte a byte com a referência. Os quadros interpolados conservaram a cópia dos vértices.
+- `tools/test_gl_masks.py` conferiu 1.183.744 bytes de cor, profundidade, stencil e apresentação. No caso sintético de 512 desenhos, as chamadas às duas funções de máscara passaram de 2.048 para quatro. Os 30 testes do dispositivo OpenGL passaram.
+- `tools/test_pc_stream.py` conferiu 48 imagens em escala 4× e texturas 16× com os três filtros. Os cinco percursos dos troncos mantiveram as 52 imagens da RC18. Posição, velocidade e câmera coincidiram nas comparações com a câmera de referência. Também foram verificados saltos, abelhas, inversão, engrenagens, escola e Totem Hokum.
+
+A auditoria completa usa `python -B tools/verify_release.py --release rc19` após a instalação. Para gerar o gráfico, use `python -B tools/report_combat.py --release rc19`.
+
+## RC18 · Combates e computadores com poucos núcleos
+
+A [auditoria da RC18](../tools/verify_rc18.py) confere a identificação do executável, os estados de treino, os comandos reproduzidos e a sequência de imagens. Os testes dirigidos usam a edição americana. O ensaio cobre seis trechos de combate, com os mesmos comandos nas duas versões. A campanha completa já tinha sido percorrida anteriormente.
+
+| Trecho | Ciclos do roteiro | O que identifica a cena |
+|---|---:|---|
+| Caverna do Caos | 48.720 a 50.380 | Três grupos de três soldados, transição para o controle do jogador |
+| Totem Hokum | 94.200 a 96.000 | Cinco grupos de perseguidores com 2, 2, 2, 1 e 4 ativações |
+| Dingodile | 5.300 a 8.100 | Duas ações de Crash na sala da caldeira |
+| Chefe final com Nina | 8.860 a 13.305 | Seis ativações dos geradores |
+| Chefe final com Cortex | 13.920 a 16.056 | 129 ativações do comportamento do alvo |
+| Chefe final com Mecha | 16.861 a 17.317 | 31 ativações do comportamento do Mecha |
+
+Os registros contam ações do jogo. Um personagem pode executar a mesma ação várias vezes. O [analisador de combates](../tools/combat_timing.py) sincroniza a numeração das imagens e dos ciclos de cada estado, confere a sala e as ações esperadas e mede a vizinhança de três quadros antes e depois de cada ação. Essas janelas indicam proximidade temporal. Também medimos o trecho inteiro para incluir perseguições entre ondas, mudanças de câmera e efeitos que continuam após o disparo. Veja [os tempos de apresentação](desempenho.md).
+
+Nos ensaios com relógio fixo, a posição, a velocidade, a direção, o contato, a câmera e o relógio coincidiram em 166 amostras da caverna e 180 da perseguição. Em tempo real, o jogo pode avançar o relógio após um quadro atrasado. Na RC17 com captura, as três primeiras ondas de Totem Hokum chegaram 11, 4 e 1 ciclos antes do roteiro. A análise usa os instantes de cada execução.
+
+A câmera manteve a trajetória de referência nos 3.338 ciclos das cinco aproximações ao tronco. A comparação de 52 imagens da praia com a RC17 não encontrou diferenças. O teste de renderização em 16:9, escala 4× e texturas 16× também obteve a mesma imagem em 16 instantes por filtro, com Original, Bilinear e Nítido. Ele alterna o envio de parâmetros dos shaders, o caminho de geometria, o cálculo das sombras e o modo de envio de vértices. O segundo caminho usa SSE2. A checagem das sombras registra uma comparação bem-sucedida e falha se houver divergência.
+
+Para reproduzir uma medição em uma pasta nova, gere os estados com [prepare_mobs.py](../tools/prepare_mobs.py) ou [prepare_boss.py](../tools/prepare_boss.py). A preparação usa registros locais, com cartões de teste isolados. Cada arquivo de estado depende da versão exata do executável. O exemplo pressupõe que as CPUs lógicas 0 e 2 estejam disponíveis.
+
+```powershell
+$exe = '.\PC\Crash Twinsanity.exe'
+$dir = Join-Path 'analysis' ('medicao-' + (Get-Date -Format yyyyMMdd-HHmmss))
+python -B tools/prepare_mobs.py --exe $exe --out "$dir/mobs"
+python -B tools/bench_beach.py --exe $exe --save "$dir/mobs/chase/start.ps2st" --padlog "$dir/mobs/chase/stage.padlog" --out "$dir/chase" --stop 96000 --env TE_CUTSCENE_STARTS=1 --cpus 0 2 --capture
+python -B tools/combat_timing.py "$dir/chase" chase
+```
+
+## RC17 · Posição do Crash e captura a 60 FPS
+
+O [teste do tronco](../tools/test_camera_log.py) repetiu os mesmos comandos em 4:3 com o gráfico Original. O [teste de referência](../tools/test_camera_rig.py) desligou a correção da câmera tanto no executável da RC15 como no da RC17. A [verificação da RC17](../tools/verify_rc17.py) compara cada ciclo com as duas referências e exige que todos os trajetos coincidam. O teste rejeita comandos diferentes, trechos incompletos e alterações nos registros do personagem.
+
+| Trajeto | Ciclos conferidos | Maior diferença de posição na RC16 | Maior diferença na RC17 |
+|---|---:|---:|---:|
+| [Passagem principal](../analysis/rc17/tronco/report.json) | 791 | 0 | 0 |
+| [Canto direito](../analysis/rc17/tronco/b3/report.json) | 786 | 0,1676 | 0 |
+| [Outra aproximação](../analysis/rc17/tronco/b4/report.json) | 536 | 0 | 0 |
+| [Folhagem](../analysis/rc17/tronco/b5/report.json) | 637 | 0 | 0 |
+| [Outra margem](../analysis/rc17/tronco/b6/report.json) | 588 | 0 | 0 |
+
+Os 3.338 ciclos coincidem em posição, velocidade, direção, contato com o solo, estado e relógio. As coordenadas do registro têm três casas decimais. Em relação à RC15 **com** o ajuste antigo ligado, ainda existe uma diferença máxima de 0,04818 no canto direito em 59 ciclos. A [própria RC15](../analysis/rc17/classic/b3/report.json) apresentou esse desvio contra a câmera original a partir do ciclo 7652. A auditoria mantém a comparação histórica em `vs_rc15_remaster`.
+
+A [auditoria do pacote](../analysis/rc17/verification.json) também inclui saltos, escola, fenda, mola, engrenagem, órbita, abelhas, inversão, Totem Hokum, filtros e [desempenho com captura](desempenho.md). Esta rodada usa trechos selecionados da campanha.
+
+## RC16 · Câmera junto aos troncos e desempenho em 4:3
+
+O [teste da praia](../tools/test_camera_log.py) usa resolução interna 1×, proporção 4:3, filtro original e texturas 1×. Primeiro, o jogador passa pelo tronco e para por 187 ciclos, depois gira a câmera nos dois sentidos por 431 ciclos. A [comparação visual](../analysis/rc16/final/tronco/prancha.jpg) mostra a mesma cena na RC15 e na RC16.
+
+| Medida com os analógicos em repouso | RC15 | RC16 |
+|---|---:|---:|
+| Maior desvio horizontal da posição da lente em relação à câmera da fase | 140,83° | 0,00° |
+| Distância mínima entre a lente e o alvo | 4,34 | 8,98 |
+| Inclinação máxima para baixo | 44,77° | 29,11° |
+| Ciclos com reposicionamento de quina | 182 | 0 |
+
+O [relatório](../analysis/rc16/final/tronco/report.json) separa a avaliação da câmera da igualdade exata da simulação. A câmera passou nos cinco percursos. No principal, com o analógico direito em uso, o desvio horizontal máximo da lente caiu de 140,13° para 0,12°. O teste de [visibilidade na margem](../analysis/rc16/final/tronco/b5/prancha.jpg) verifica se as folhas encobrem o personagem.
+
+**Diferença de simulação.** Quatro percursos mantiveram os registros do personagem idênticos. No [canto direito do tronco](../analysis/rc16/final/tronco/b3/report.json) o personagem permaneceu encostado com velocidade horizontal zero. A posição divergiu por 327 ciclos a partir do 7384, com diferença máxima de 0,1676 unidade. Direção, velocidade, contato com o chão e estado do jogo coincidiram. As duas versões registraram o deslocamento em instantes diferentes. A distância usada para atualizar objetos visíveis e a sequência aleatória da cena mudaram antes dessa divergência. A causa exata do deslocamento continua em aberto. O teste estrito de igualdade de toda a trajetória registra a divergência.
+
+A [auditoria da instalação](../analysis/rc16/final/verification.json) verifica o pacote e registra essa diferença em `identical_replay`. Também cobre os quatro testes da escola, a mola, a fenda, a engrenagem de *Ice Climb*, as abelhas com e sem inversão, *Totem Hokum* e o treino. A campanha inteira não foi repetida. Consulte as [medições com codificação simultânea](desempenho.md).
+
+## RC15 · Zoom na engrenagem de Ice Climb
+
+O [teste da engrenagem](../tools/test_camera_gear.py) abre o terceiro ponto de controle do capítulo 8, sobe as plataformas e solta os analógicos sobre a primeira roda. A comparação cobre 691 quadros, do ciclo 3110 ao 3800. A RC14 e a RC15 receberam os mesmos comandos e produziram os mesmos registros de posição, velocidade, direção e estado do personagem.
+
+| Medida na engrenagem | RC14 | RC15 |
+|---|---:|---:|
+| Distância mínima da câmera ao alvo, em unidades do jogo | 2,13 | 7,71 |
+| Maior deslocamento da lente em um quadro | 6,01 | 0,11 |
+| Maior deslocamento vertical da lente em um quadro | 2,56 | 0,02 |
+| Maior variação estimada do tamanho do personagem em um quadro | 67,21% | 2,10% |
+
+O tamanho aparente é uma estimativa pela escala de projeção dividida pela distância ao alvo. A [comparação visual](../analysis/rc15/gear/after/prancha.jpg) mostra a aproximação e o recuo nos ciclos 3699 a 3702. Consulte também as [medidas das duas versões](../analysis/rc15/gear/after/report.json).
+
+Em um [segundo percurso](../analysis/rc15/gear/manual/report.json), o analógico direito girou a vista em 66,72° antes do retorno. Durante dois pulos, Crash subiu cerca de 2,29 unidades e a câmera manteve a altura na precisão do registro. A variação estimada de tamanho ficou em até 1,28% por quadro.
+
+A [verificação da instalação](../analysis/rc15/verification.json) inclui a fenda, a mola, os pulos na praia, a órbita, as abelhas com e sem inversão e *Totem Hokum*. A campanha inteira não foi repetida. Para reproduzir o teste principal com o executável instalado, use uma pasta de saída nova e mantenha o registro local `analysis/campaign-start/new-game.padlog`.
+
+```powershell
+python -B tools/test_camera_gear.py --out analysis/rc15/repeticao --against analysis/rc15/gear/before --require-smooth
+```
+
+## RC14 · Câmera, reflexos e tempo por quadro
+
+A [verificação do pacote instalado](../analysis/rc14/verification.json) usa testes dos trechos relatados, com perfis e cartões separados. As configurações e o cartão da campanha foram conferidos antes e depois da instalação. A passagem da tela inicial até a praia gerou um estado de treino compatível com o executável. A campanha inteira não foi repetida nesta revisão.
+
+- A [fenda do cais](../analysis/rc14/rotas/try4-cam/fenda.jpg) e os [saltos na praia](../analysis/rc14/saltos/final/saltos.jpg) receberam os mesmos comandos nas duas versões. Veja as [medidas da câmera](camera.md). A perseguição das abelhas preservou a distância da câmera dirigida, inclusive com inversão dos dois eixos. Os quatro percursos da escola passaram nos testes de entrada e saída das quinas.
+- Em [Iceberg Lab](../analysis/rc14/gelo/comparacao-final.jpg), uma cópia do piso usada para preencher bordas recortadas podia ficar na frente do reflexo atual. A correção recua apenas a profundidade dessa cópia. Em 45 quadros intermediários, a proporção média da faixa abaixo dos pés que ficou mais de 15 níveis de brilho abaixo de ambos os quadros vizinhos caiu de [44,22%](../analysis/rc14/gelo/old/report.json) para [0,081%](../analysis/rc14/gelo/final/report.json). A medição cobre uma faixa do chão e mantém o efeito de reflexo.
+- O [teste de geometria](../analysis/rc14/stream/report.json) obteve os mesmos hashes em 16 momentos por filtro, com Nítido e Bilinear, ao ligar e desligar as otimizações de envio. As [medições de desempenho](desempenho.md) separam o custo de renderização, a cadência de jogo e a apresentação na tela.
+
+Para repetir as verificações dos registros locais, execute `python -B tools/verify_release.py`. Para gravar novas amostras, use pastas de saída novas. O parâmetro `--against` indica uma referência gravada previamente com a RC13.
+
+```powershell
+$jogo = 'PC/Crash Twinsanity.exe'
+python -B tools/test_rc14_routes.py --exe $jogo --out analysis/rc14/reteste/rotas --against analysis/rc14/rotas/rc13
+python -B tools/test_camera_jump.py --exe $jogo --out analysis/rc14/reteste/saltos --against analysis/rc14/saltos/rc13
+python -B tools/test_ice_reflections.py --exe $jogo --out analysis/rc14/reteste/gelo
+python -B tools/test_pc_stream.py --exe $jogo --save analysis/rc14/campanha-en/at2668.ps2st --out analysis/rc14/reteste/stream
+```
+
+## RC13 · Totem Hokum, câmera e opções de vídeo
+
+A [comparação interativa](../analysis/rc13/comparacao.html) reúne as capturas de jogo, o logo, a pausa e três pares de filtros. O vídeo é uma reprodução determinística de 13,4 segundos em 1920 × 1080 a 15 quadros por segundo, sem áudio. As imagens de filtros vieram da compilação de desenvolvimento. Câmera, título e pausa usam o executável empacotado. O foco desta revisão são os trechos relatados pelo jogador.
+
+- **Parede e árvores**. O [percurso de Totem](../tools/test_camera_totem.py) usa uma cópia isolada da partida no ponto de retorno. A distância entre a câmera e o alvo ficou abaixo de cinco unidades em 10 das 381 amostras da parede. Eram 369 na RC12. Nos 801 instantes comparados, a posição do jogador permaneceu idêntica. A vegetação baixa ainda pode esconder os pés.
+- **Interpolação**. O [teste em 180 Hz simulados](../tools/test_totem_interpolation.py) compara quatro imagens intermediárias com a matriz anterior e a corrigida. Nenhum comando de desenho foi descartado. O erro de projeção medido caiu a zero. O critério estrito de zero pixels azuis falhou em um quadro da grama. Ficaram 15 pixels em uma única linha, sem bloco de 2 × 2. A [auditoria](../tools/verify_rc13.py) registra esse resultado separadamente e distingue a linha residual de buracos na cena. [Ver a comparação](../analysis/rc13/entrega/totem/interpolacao/comparacao.jpg).
+- **Controle**. As verificações da praia incluem os dois eixos independentes, a precisão com o analógico perto do centro e o curso completo. Na escola, o [ensaio de saída](../tools/test_camera_exit.py) compara quatro percursos em três modos. Nas 8.496 amostras das duas modalidades com a nova câmera, o maior desvio entre a imagem e os eixos de caminhada foi de 79°. A maior mudança de direção entre dois quadros medidos foi de 5,425°. A perseguição das abelhas conservou a distância prevista pela fase nas 379 amostras de cada teste, com e sem inversão. A câmera voltou ao centro nos dois casos.
+- **Opções de vídeo**. O [teste pelo menu](../tools/test_video_settings.py) passa por seis limites de textura e cinco filtros, grava 16× e Nítido e reabre o perfil. Na pausa, cinco mudanças rápidas resultaram na atualização da última seleção nos 255 recursos de Totem e nos 312 da praia. [Ver o menu de Totem](../analysis/rc13/entrega/video/totem/pause/4080.png).
+- **Interface**. A comparação usa o mesmo executável com o tratamento de contornos desligado e ligado. A medida de irregularidade de borda caiu cerca de 24% no logo e de 21% a 27% na ilustração de Totem. Em três capturas a linha escura no aro da fruta passou de 14 amostras a zero. O conteúdo das fontes foi preservado.
+
 ## RC12 · Escolha de fase, ampliação e frequência da tela
 
 A [verificação instalada](../analysis/rc12/verification.json) confere o pacote americano, o cartão, o atalho de treino, os registros de testes e os ícones da janela. A campanha integral já tinha sido percorrida. Esta rodada usou trechos selecionados e cartões de teste. A comparação de arquivos reflete o momento da instalação. Jogar, mudar as opções ou gravar depois pode alterar o resultado.
@@ -346,7 +596,7 @@ Para repetir o teste de ícones em uma pasta nova, execute `python -B tools/test
 
 ### Arquivos de regressão
 
-O [inventário da RC06b](../analysis/rc06b/intermediarios.jsonl) registra 913 arquivos intermediários movidos para uma pasta externa de backup, incluindo o executável da RC06. Os 19,18 GB permanecem no mesmo disco. Cinco cópias de teste redundantes, que somavam 6,79 GB, foram removidas após comparar os hashes com os exemplares preservados. A cópia da instalação da RC05 está em `E:\Backup Twinsanity - versao anterior\RC05\PC`. Para recuperar uma captura bruta antiga, consulte os campos `Origem` e `Destino` do inventário.
+O [inventário da RC06b](../analysis/rc06b/intermediarios.jsonl) registra 913 arquivos intermediários movidos para uma pasta externa de backup, incluindo o executável da RC06. Os 19,18 GB permanecem no mesmo disco. Cinco cópias de teste redundantes, que somavam 6,79 GB, foram removidas após comparar os hashes com os exemplares preservados. A cópia da instalação da RC05 fica na pasta externa de backup, em `RC05\PC`. Para recuperar uma captura bruta antiga, consulte os campos `Origem` e `Destino` do inventário.
 
 Os replays por capítulo usam versões específicas do jogo. Para repetir esses testes antigos, o executável anterior está no backup local da versão anterior, em `PC\TwinsanityRust.exe`. Os arquivos `analysis/historico-testes.zip` e `analysis/regressao-legado.zip` conservam comandos, relatórios e dados de comparação. Os arquivos compactados guardam os caminhos relativos à pasta `analysis`. Eles não são necessários para jogar. Para examinar uma tentativa, extraia apenas os dados dela em uma pasta separada. Para comparar o trecho de High Seas com a RC03, restaure os logs correspondentes de `regressao-legado.zip` nos caminhos originais, sem sobrescrever arquivos novos.
 

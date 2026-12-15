@@ -4,11 +4,62 @@ Na câmera livre, o analógico direito usa a inversão e a precisão escolhidas 
 
 O ajuste de órbita se aplica ao personagem a pé, durante o jogo e fora das câmeras com direção imposta. Ele não altera a leitura do analógico para animação, mira ou deslocamento.
 
+## Posição do personagem na RC17
+
+Na RC16, a distância entre a lente e os objetos alterava a frequência de atualização de algumas animações. Até um objeto que saía de cena com o novo enquadramento podia deixar de receber atualizações. Perto do tronco, a mudança afetava a caixa de colisão do personagem em repouso e deslocava o Crash.
+
+Quando o enquadramento muda, o jogo percorre primeiro as células visíveis para a câmera original, inclusive as salas ligadas por portais. Essa passagem registra só a distância e a visibilidade usadas pela simulação. A lente corrigida decide o que aparece na tela, preservando esses registros. Modelos e sombras são desenhados uma vez. Quando o enquadramento é o original, o jogo faz uma única passagem.
+
+No [canto direito do tronco](../analysis/rc17/tronco/b3/prancha.jpg), as linhas “Antes” mostram a câmera original sem correção e as linhas “Atual” mostram a da RC17. A posição do Crash coincide nas duas, inclusive quando o enquadramento original o corta. Consulte a [comparação das cinco rotas](validacao.md).
+
+## Primeiro tronco da praia na RC16
+
+Uma sonda horizontal tocava o tronco mesmo quando a câmera tinha espaço para enxergar por cima. O sistema de quinas reagia a esse contato e começava a procurar uma saída pelo outro lado do personagem. Com os dois analógicos em repouso, a lente podia dar mais de um quarto de volta sozinha.
+
+A câmera livre agora testa o centro e as bordas da lente antes de mudar de lado. Se o jogo já encurtou a distância, o ajuste tenta afastar a câmera preservando a direção do jogador. Na entrada de uma tomada com alvo definido pela fase, a câmera mantém a antecipação que permite passar por uma porta baixa. O giro horizontal do analógico continua com a sensibilidade escolhida no menu e a suavização vertical permanece ativa até o jogador pedir uma mudança de inclinação.
+
+Na margem ao lado do tronco, duas plantas decorativas sem colisão podiam tapar o personagem quando a câmera recuava. O desenho omite cada uma enquanto ela cruza a linha de visão e dá uma pequena margem para que as folhas não pisquem na borda. As plantas continuam no cenário.
+
+## Engrenagem de Ice Climb na RC15
+
+Na primeira engrenagem, a fase indica um alvo para a câmera e permite girar a vista. O jogo já posiciona a lente e pede para dispensar a verificação da linha de visão. A RC14 repetia essa verificação durante o desenho. Quando o objeto móvel cruzava a linha entre a lente e o personagem, o remaster encurtava a distância. Assim que sobravam menos de 2,48 unidades, ele descartava a correção e a lente voltava à posição anterior em um quadro.
+
+A RC15 respeita o sinal `skipsViewCheck` quando há um gatilho ativo e o alvo usa o ponto de câmera da fase. Nessas tomadas, o jogo continua resolvendo as colisões da lente e o remaster suaviza o enquadramento dos pulos. A correção de paredes continua ativa na câmera livre comum. A regra é a mesma em todas as fases e independe de o personagem estar no ar ou sobre a engrenagem.
+
+## Saltos e quinas na RC14
+
+Na praia, a câmera se inclinava de repente na saída do salto e voltava com força na aterrissagem. Ela já acompanhava a altura do chão, mas o ajuste de enquadramento também tentava centralizar Crash a cada quadro. Na RC14, Crash tem espaço para subir e descer na tela. A correção vertical considera a inclinação da lente no quadro anterior e atua separadamente da correção horizontal. Assim, um salto em linha reta não aciona a correção lateral.
+
+Ao passar por uma quina, a câmera limita a mudança de inclinação entre o acompanhamento normal e a vista lateral. O controle manual de inclinação continua respondendo diretamente. A câmera só usa uma posição intermediária se o trajeto até ela estiver livre e se o centro e as bordas da lente tiverem visão do personagem. Quando uma parede obriga a lente a se aproximar, o campo de visão se abre e depois retorna aos poucos. Uma caixa entre a lente e o jogador ainda pode ocupar parte da tela durante o salto.
+
+Os testes reproduziram um salto simples e dois duplos na praia, a caixa de mola e a fenda sob as plataformas de grama no cais. As duas versões receberam os mesmos comandos. O registro da posição e dos movimentos do personagem foi idêntico.
+
+| Medida por ciclo do jogo a 60 Hz | RC13 | RC14 |
+|---|---:|---:|
+| Maior variação de inclinação da lente na fenda | 14,43° | 1,72° |
+| Maior deslocamento da lente na fenda, em unidades do jogo | 1,17 | 0,39 |
+| Maior variação de inclinação no centro da imagem nos saltos da praia | ≈ 3,74° | 1,37° |
+| Amplitude vertical do centro da imagem nos saltos da praia | ≈ 25,81° | 16,09° |
+
+A medição da fenda usa a direção da lente. A dos saltos inclui o deslocamento do centro de projeção, que pode mudar mesmo com a lente parada. O registro da RC14 inclui esse deslocamento em `[camera.framing]`. O valor da RC13 foi estimado pelas coordenadas arredondadas do registro antigo e pela regra de projeção daquela versão. A comparação cobre os trechos testados, sem estabelecer um limite para todas as fases.
+
+[Comparar a caixa de mola e a fenda](../analysis/rc14/routes/prancha.jpg) · [Comparar os saltos](../analysis/rc14/saltos/final/saltos.jpg)
+
+Em *Totem Hokum*, os 801 registros de movimento coincidiram com os da RC13. A distância física ficou abaixo de cinco unidades em dez dos 381 quadros junto à parede, como na versão anterior. O novo ajuste de campo de visão deixa mais espaço em volta do personagem nessas aproximações. Na câmera dirigida das abelhas, os testes com controle normal e invertido preservaram a distância da fase nos 379 quadros de cada passagem.
+
+Na escola, os quatro percursos pelo corredor e pelo batente mantiveram o rumo da câmera a até 79° da direção usada pelos controles. [Comparar os enquadramentos](../analysis/rc14/camera-dev/school-check.jpg) · [Ver as medições por percurso](../analysis/rc14/camera-dev/school/report.json)
+
 ## Perspectiva dirigida
 
 Na perseguição das abelhas em *Abra caminho pro Cortex!* (*Doc Amok*), a câmera mantém a posição e a distância previstas pela fase. Durante a corrida, o analógico direito permite olhar um pouco para os lados, para cima e para baixo. Ao soltá-lo, a imagem volta ao centro. A inversão, a precisão e a sensibilidade das opções também valem aqui. O alcance é menor que na exploração para preservar a visão do caminho. Cenas de transição e enquadramentos que precisam mostrar vários personagens ficam fora desse ajuste.
 
 ## Cantos, portas e paredes
+
+Na RC13, ao se aproximar da parede em *Totem Hokum*, a câmera verifica se pode deslizar pela lateral e conservar a distância maior que a fase pediu. Durante a correção, mantém a faixa de distância escolhida ao entrar no canto. Assim, cruzar o limite de outra sala no meio de uma porta estreita não faz a lente subir de repente. Quando o espaço diminui demais, o campo de visão aumenta para manter o corpo do personagem em quadro.
+
+Duas árvores da travessia não têm colisão de câmera. Cada uma deixa de ser desenhada enquanto intercepta a linha entre o jogador e a lente. Há uma pequena margem antes de reaparecer para evitar alternância no limite das folhas. A grama alta ainda pode cobrir os pés.
+
+O corte de objetos fora de quadro e a interpolação usam a projeção efetivamente desenhada. Antes, ao restaurar a câmera da simulação entre desenhos, os quadros intermediários podiam usar a perspectiva errada, abrindo faixas azuis em movimento. [Veja o percurso e compare as versões](../analysis/rc13/comparacao.html).
 
 A câmera de acompanhamento testa o espaço entre o personagem e a lente no centro e em quatro pontos ao redor. Um obstáculo no centro ou em dois pontos laterais aproxima a imagem. A distância volta aos poucos quando o caminho se abre. A verificação usa a colisão do cenário e de objetos como portões. Ela ignora caixas, inimigos e o parceiro do jogador.
 
@@ -39,6 +90,14 @@ Com a correção visual ativa, `TE_CAMERA_CORNERS=0` recupera o comportamento da
 A variável `TE_CAMERA_TRACE=1` ativa o registro de diagnóstico. Em `[camera.host]`, os valores 8, 16, 32, 64 e 128 indicam correção visual, órbita, diagnóstico, cantos da RC08 e cantos da RC09, respectivamente. As opções de inversão e precisão ocupam os três bits inferiores. Os bits de 8 a 11 e de 12 a 15 representam a sensibilidade horizontal e vertical. Zero indica o padrão de 100%. O registro `[camera.rig]` identifica a câmera e o estado. O registro `[camera.gate]` informa quando o alvo não atende às condições. O registro `[camera.draw]` mostra a posição de referência, a posição usada no desenho e a projeção horizontal das duas direções frontais. O bit 65536 seleciona os cantos da RC10. As linhas `[camera.side]`, `[camera.basis]` e `[camera.walk]` indicam a lateral, a referência calculada para caminhar e os eixos usados ao ler o comando. O registro `[camera.link]` traz a transformação entre salas. O campo `cam` do registro `[probe]` continua descrevendo a câmera da simulação.
 
 ## Como verificar
+
+Para repetir a comparação da praia e do cais, execute os comandos abaixo na raiz do projeto com as pastas de referência da RC13 disponíveis. Para criar novas referências, execute antes os mesmos testes com o executável da RC13, uma pasta de saída própria e sem `--against`.
+
+```powershell
+$jogo = "PC/Crash Twinsanity.exe"
+python -B tools/test_camera_jump.py --exe $jogo --out analysis/rc14/verificacao/saltos --against analysis/rc14/saltos/rc13
+python -B tools/test_rc14_routes.py --exe $jogo --out analysis/rc14/verificacao/cais --only fenda mola --against analysis/rc14/rotas/rc13
+```
 
 Com as ferramentas de compilação do projeto instaladas e os cabeçalhos da plataforma já gerados, execute o comando em PowerShell na raiz do projeto. Use uma pasta de saída nova.
 

@@ -59,7 +59,12 @@ def main():
     factors = {k: Counter(row[4] for row in result if row[1] == k) for k in GROUPS}
     _, _, w, h, factor, _, size, err, us, *_ = next(row for row in result if row[0] == TOTEM)
     peak = max(row[9] for rows in passes for row in rows)
+    log = (out / "tests.log").read_text(encoding="utf8", errors="replace")
+    edges = [dict(scale=int(s), rise=int(r), before=float(a), after=float(b))
+             for s, r, a, b in re.findall(r"^\[check\.edge\] (\d+) (\d+) ([.\d]+) ([.\d]+)", log, re.M)]
     report = dict(entries=len(result), pages=sum(counts[k] for k in ("font", "title", "icon")), **counts, factors=factors,
+                  edges=edges, selector="[check.selector] passed" in log,
+                  contours_sha256=hashlib.sha256((HOST / "interface_contours.h").read_bytes()).hexdigest(),
                   scales=Counter(row[4] for row in result),
                   maximum_scale=max(row[4] for row in result), totem=[w*factor, h*factor], totem_key=TOTEM,
                   totem_bytes=size, totem_us=us, totem_alpha_error=err, cache_peak=peak,
@@ -69,6 +74,7 @@ def main():
                           for path in (HOST / "interface_detail.h", HOST / "texture_detail.h",
                                        HOST / "texture_remaster.cpp", HOST / "surface_detail.h", font)})
     report["ok"] = (counts == Counter(font=5, title=18, icon=40, scenery=571, actors=34, other=856)
+                    and report["selector"] and len(edges) == 6
                     and report["totem"] == [2048, 2048] and (w, h) == (128, 128)
                     and factors["other"] == {2: 856} and factors["title"] == {16: 17, 8: 1}
                     and factors["actors"] == {16: 20, 8: 13, 2: 1}

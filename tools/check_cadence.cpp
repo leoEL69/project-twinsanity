@@ -6,6 +6,68 @@ using Pacer = ps2r::ps2e::PresentPacer;
 using Rate = Pacer::Rate;
 
 int main() {
+    {
+        te::gfx::DesktopSwapPhase phase;
+        assert(phase.Delay() == 11000000);
+        for (int i = 0; i < 180; ++i) {
+            const auto before = phase.Delay();
+            phase.Observe(4000000);
+            assert(phase.Delay() <= before && before - phase.Delay() <= 50000);
+        }
+        assert(phase.Delay() == 8000000);
+        // A single long frame, a stale edge and a timer discontinuity
+        // must not undo a stable capture margin.
+        phase.Observe(22000000);
+        phase.Observe(100000000);
+        phase.Observe(-1);
+        for (int i = 0; i < 29; ++i) phase.Observe(6000000);
+        assert(phase.Delay() == 8000000);
+        for (int i = 0; i < 120; ++i) {
+            const auto before = phase.Delay();
+            phase.Observe(12500000);
+            assert(phase.Delay() >= before && phase.Delay() - before <= 100000);
+        }
+        assert(phase.Delay() == 11000000);
+    }
+    {
+        te::gfx::DesktopSwapPhase phase(true);
+        assert(phase.Delay() == 13800000);
+        for (int i = 0; i < 120; ++i) phase.Observe(8500000);
+        assert(phase.Delay() == 11800000);
+        for (int i = 0; i < 120; ++i) phase.Observe(14100000);
+        assert(phase.Delay() == 13800000);
+    }
+    // After a load the first render lacks an edge. The next deadline
+    // should be about one field after that swap, with the normal phase
+    // recovered in a handful of frames, even for very small CPU sets.
+    for (bool limited : {false, true}) {
+        constexpr int64_t period = 1000000000LL / 60;
+        constexpr int64_t t0 = 357192868941500LL;
+        te::gfx::DesktopSwapPhase phase(limited);
+        const int64_t normal = phase.Delay();
+        assert(phase.Offset(t0, period) == normal);
+        for (int64_t age : {500000, 1500000, 4300000, 8800000, 15500000}) {
+            phase.StartAt(t0 + age);
+            int64_t last = t0 + age;
+            for (int i = 1; i <= 12; ++i) {
+                const auto edge = t0 + period * i;
+                const auto offset = phase.Offset(edge, period);
+                assert(offset > 0 && offset <= normal);
+                assert(edge + offset - last < 20000000);
+                if (i == 12) assert(offset == normal);
+                last = edge + offset;
+            }
+        }
+        phase.StartAt(t0);
+        assert(phase.Offset(t0 + period * 4, period) == normal);
+        phase.StartAt(t0 + 4000000);
+        assert(phase.Offset(t0 + period, period) == 4000000);
+        assert(phase.Offset(t0 + period * 5, period) == normal);
+        phase.StartAt(t0);
+        phase.StartAt(); // mode change / movie
+        assert(phase.Offset(t0 + period, period) == normal);
+    }
+    std::puts("OK: first swap, field phase recovery, timer gaps and mode changes");
     for (unsigned i = 0; i < 9; ++i) {
         const auto r = static_cast<Rate>(i);
         Rate result{};
@@ -75,6 +137,52 @@ int main() {
         for (int64_t i = 1; i <= 400; ++i)
             changed.Presented(2000LL*1000000000LL/180+i*6400000,3000000);
         assert(changed.TargetHz() == 120);
+    }
+    for (unsigned game : {50u, 60u}) {
+        te::gfx::DesktopCadence heavy;
+        int64_t now = 1000000000;
+        auto target = [&] { return heavy.Resolve(Rate::Auto, 180, true, 8, game); };
+        assert(target() == Rate::Rate180);
+        heavy.Presented(now, 0);
+        // 26.9 fps at a 180 Hz target, including driver wait outside draw time.
+        for (int i = 0; i < 10; ++i) heavy.Presented(now += 37174721, 3000000);
+        assert(target() == Rate::Rate180);
+        heavy.Presented(now += 37174721, 3000000);
+        assert(target() == Rate::Rate60 && heavy.TargetHz() == game);
+        for (unsigned i = 0; i < 6 * game - 1; ++i) heavy.Presented(now += 1000000000 / game, 2500000);
+        assert(target() == Rate::Rate60);
+        heavy.Presented(now += 1000000000 / game, 2500000);
+        assert(target() == Rate::Rate90);
+    }
+    {
+        te::gfx::DesktopCadence partial;
+        int64_t now = 1000000000;
+        partial.Resolve(Rate::Auto, 240, true, 8);
+        partial.Presented(now, 0);
+        for (int i = 0; i < 49; ++i) partial.Presented(now += 8400000, 8000000);
+        assert(partial.TargetHz() == 120); // 119 fps can sustain the 120 rung
+        // Interrupt a short burst. Events before a pause must not combine
+        // with ones afterwards to make up a sustained overload.
+        for (int i = 0; i < 7; ++i) partial.Presented(now += 34000000, 1000000);
+        partial.Presented(now += 2000000000, 0);
+        for (int i = 0; i < 7; ++i) partial.Presented(now += 34000000, 1000000);
+        assert(partial.TargetHz() == 120);
+        partial.Resolve(Rate::Auto, 165, true, 8);
+        for (int i = 0; i < 8; ++i) partial.Presented(now += 34000000, 1000000);
+        assert(partial.TargetHz() == 165);
+    }
+    {
+        te::gfx::DesktopCadence stalled;
+        int64_t now = 1000000000;
+        stalled.Resolve(Rate::Auto, 180, true, 8);
+        stalled.Presented(now, 0);
+        for (int i = 0; i < 4; ++i) stalled.Presented(now += 100000000, 0);
+        assert(stalled.TargetHz() == 180); // too few samples
+        for (int i = 0; i < 4; ++i) stalled.Presented(now += 100000000, 0);
+        assert(stalled.TargetHz() == 60);
+        stalled.Resolve(Rate::Auto, 48, true, 8);
+        for (int i = 0; i < 200; ++i) stalled.Presented(now += 40000000, 0);
+        assert(stalled.TargetHz() == 48); // keep a real sub-native monitor cap
     }
     te::gfx::DesktopCadence c;
     int64_t wall = 2000000000LL;

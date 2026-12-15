@@ -25,7 +25,7 @@ def require(cond, msg):
     if not cond:
         raise ValueError(msg)
 
-def play(a,name,commands,shots,keyboard=False,from_save=None):
+def play(a,name,commands,shots,keyboard=False,from_save=None,threaded=False):
     out=a.out/name
     out.mkdir()
     (out/"harness").mkdir()
@@ -48,6 +48,8 @@ def play(a,name,commands,shots,keyboard=False,from_save=None):
     env={k:v for k,v in os.environ.items() if not k.startswith("TE_")}
     env.update(TE_GFX_HEADLESS="1",TE_GFX_DIAG_TEXT="1",TE_HARNESS_KEYS=",".join(map(str,shots)),
                TE_HARNESS_SAVE="1",TE_GFX_QA_HD="1",TE_CONTROLS_TRACE="1",SDL_AUDIODRIVER="dummy")
+    if threaded:
+        env["TE_GFX_RENDER_THREAD"]="1"
     if keyboard:
         # A connected controller can also move the selection during this replay.
         env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0000"

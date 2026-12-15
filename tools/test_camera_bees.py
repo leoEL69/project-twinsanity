@@ -55,7 +55,7 @@ def pause_log(stop):
     return "\n".join(move) + "\n5270 0008 128 128 128 128\n5274 0000 128 128 128 128\n"
 
 
-def run(args, folder, *, pause_art=None, pause_resolution=None):
+def run(args, folder, *, pause_art=None, pause_resolution=None, contours=None, title=False):
     route = json.loads(SOURCE.with_suffix(".json").read_text(encoding="utf8"))
     require(route["chunk"] == AREA and sha256(SOURCE) == route["pad_sha256"], "Rota de referência inválida")
     folder.mkdir(parents=True, exist_ok=False)
@@ -66,9 +66,14 @@ def run(args, folder, *, pause_art=None, pause_resolution=None):
     shutil.copytree(CARD, copy)
     bank = copy / "mc0/BESLES-52568/Bank0.bin"
     bank.write_bytes(WARP["warp"](bank.read_bytes(), AREA, 0xffff, WARP["CHARACTERS"]["crash"], {}))
-    commands = input_log(args.stop, args.stick) if pause_art is None else pause_log(args.stop)
+    if title:
+        commands = input_log(1300, False)  # Start, then no further input on the main menu
+    else:
+        commands = input_log(args.stop, args.stick) if pause_art is None else pause_log(args.stop)
     (folder / "route.padlog").write_text(commands, encoding="ascii")
     profile = PROFILE
+    if contours is not None:
+        profile = profile.replace("video.texture_filter = bilinear", "video.texture_filter = title")
     if args.stick and not args.inverted:
         for axis in ("x", "y"):
             key = f"game.camera_invert_{axis} = "
@@ -82,6 +87,7 @@ def run(args, folder, *, pause_art=None, pause_resolution=None):
         if pause_resolution is not None:
             # Keep the world behind the menu identical for the RC11/RC12 UI pair.
             settings.update(TE_TEXTURE_DETAIL=str(pause_resolution), TE_SURFACE_DETAIL="0", TE_ACTOR_MATERIALS="0")
+            settings["TE_UI_SMOOTH"] = "1" if contours else "0"
     env = {k: v for k, v in os.environ.items() if not k.startswith("TE_")}
     env.update(settings)
     cmd = [str(args.exe.resolve(strict=True)), "--deterministic", "--config", "video.ini",
@@ -94,7 +100,8 @@ def run(args, folder, *, pause_art=None, pause_resolution=None):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = subprocess.SW_HIDE
-    meta = dict(command=cmd, settings=settings, keys=args.keys, stop=args.stop, pad=sha256(folder / "route.padlog"),
+    meta = dict(command=cmd, exe_sha256=sha256(args.exe), settings=settings, keys=args.keys, stop=args.stop, pad=sha256(folder / "route.padlog"),
+                contours=contours is not None, title=title,
                 stick=args.stick, inverted=args.inverted or not args.stick,
                 right_stick=[HOLD, RELEASE, 238, 66] if args.stick else None)
     (folder / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
@@ -221,7 +228,7 @@ def summarize(folder, locked, reference=None):
     counts = Counter(tag for t, row in records.items() if t >= 5022 for tag in row if tag != "distance")
     counts.setdefault("gate", 0)
     trace = "\n".join(m.string for m in probes.values())
-    report = dict(settings=meta["settings"], stick=stick, inverted=meta.get("inverted", True),
+    report = dict(exe_sha256=meta.get("exe_sha256"), settings=meta["settings"], stick=stick, inverted=meta.get("inverted", True),
                   host=[line for line in lines if line.startswith("[camera.host]")],
                   samples=counts, distance=distance, peek=look, probes=len(probes),
                   simulation=hashlib.sha256(trace.encode("utf8")).hexdigest(),

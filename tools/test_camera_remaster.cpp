@@ -544,6 +544,81 @@ void TrappedCamera()
         CHECK(forward.z * side.x - forward.x * side.z > 0);
     }
 }
+
+void LowObstacle()
+{
+    auto log = [](Point from, Point to) {
+        float t = (-2.0f - from.z) / (to.z - from.z);
+        return from.y + t*(to.y-from.y) < 1.55f ? t : 10.0f;
+    };
+    auto wall = [](Point from, Point to) { return (-3.0f - from.z) / (to.z - from.z); };
+    const Point full = {0, 6.8f, -7.4f, 1};
+    Point lens = full;
+    CHECK(ClearBoom(eye, right, up, lens, log));
+    CHECK(Squared(lens, full) == 0);
+    CHECK(!ClearBoom(eye, right, up, lens, wall));
+    const Point near = {0, 3.1f, -2.0f, 1};
+    lens = near;
+    CHECK(ClearBoom(eye, right, up, lens, log));
+    CHECK(lens.z < -5.5f && lens.x == 0 && lens.w == 1);
+    lens = near;
+    CHECK(!ClearBoom(eye, right, up, lens, wall));
+    CHECK(Squared(lens, near) == 0);
+    CHECK(foliage[2].Intersects(-2.58f,-0.55f,28.1f,-3.25f,2.73f,34.07f,0));
+    CHECK(!foliage[2].Intersects(-2.58f,-0.55f,28.1f,3.25f,2.73f,24.07f,0));
+}
+
+void FramingContinuity()
+{
+    auto clear = [](Point, Point) { return 10.0f; };
+    Point forwards = {0,0,1,0}, above = up, lens = behind;
+    Framing<Point> frame = {};
+    auto apply = [&](unsigned tick, Point target, auto probe, bool manual = false) {
+        return frame.Apply(&actor, &room, tick, 1.0f/60, target, lens, right,
+                           above, forwards, false, manual, probe, manual);
+    };
+    CHECK(!apply(10, eye, clear));
+    // Both entry and release of a 15 degree pitch correction must take
+    // multiple ticks. The optical basis remains orthonormal throughout.
+    for (unsigned i = 11; i <= 42; ++i)
+    {
+        float angle = i < 26 ? -0.261799f : 0.0f;
+        float previous = std::asin(forwards.y);
+        forwards = {0, std::sin(angle), std::cos(angle), 0};
+        above = {0, std::cos(angle), -std::sin(angle), 0};
+        lens = behind;
+        apply(i, eye, clear);
+        CHECK(std::fabs(std::asin(forwards.y) - previous) < 0.031f);
+        CHECK(std::fabs(forwards.y*above.y + forwards.z*above.z) < 0.00001f);
+        CHECK(std::fabs(Squared(forwards, Point{}) - 1) < 0.00001f);
+        CHECK(std::fabs(Squared(above, Point{}) - 1) < 0.00001f);
+    }
+    // Never glide into a wall, even when an earlier pose was free.
+    lens = {0, 1, -3, 1};
+    CHECK(apply(43, eye, [](Point a, Point b) { return (-4-a.z)/(b.z-a.z); }));
+    CHECK(lens.z == -3 && viewScale <= 0.45f);
+    const float zoom = viewScale;
+    lens = behind;
+    CHECK(apply(44, eye, clear));
+    CHECK(lens.z > -3.4f && lens.z < -3 && viewScale >= zoom && viewScale < zoom+0.04f);
+    const auto last = lens;
+    lens = behind;
+    CHECK(apply(44, eye, clear));
+    CHECK(Squared(last, lens) < 1.0e-8f);
+    // A replay gap must never hold a previous camera position or zoom.
+    lens = behind;
+    CHECK(!apply(46, eye, clear));
+    CHECK(lens.z == behind.z && viewScale == 1);
+    Point jump = eye;
+    jump.y += 1.5f;
+    CHECK(apply(47, jump, clear));
+    CHECK(shoulderY > 0 && shoulderY < 0.03f && shoulderX == 0);
+    // A deliberate turn must not pick up the pitch rate limit.
+    forwards = {0, -0.28f, 0.96f, 0};
+    above = {0, 0.96f, 0.28f, 0};
+    apply(48, eye, clear, true);
+    CHECK(forwards.y == -0.28f);
+}
 }
 
 int main(int argc, char** argv)
@@ -563,5 +638,7 @@ int main(int argc, char** argv)
     ClearJamb();
     WalkingBasis();
     DeliberateOrbit();
+    LowObstacle();
+    FramingContinuity();
     std::printf("%u checks passed\n", checks);
 }

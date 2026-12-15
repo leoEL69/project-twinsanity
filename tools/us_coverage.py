@@ -56,7 +56,7 @@ def main():
     # A edição americana não mudou. O novo módulo de PC pode ter movido as
     # funções para outras linhas e outros objetos Rust desde a anotação.
     rust_hash=digest(ROOT/'native/build-pc/rsgen/functions.tsv')
-    current=next((p for p in ('rc12/map','rc11/map','rc10/map','rc09/map','rc08f/map','rc07f/map','rc06b/map','rc06/map',folder) if (A/p/'summary.json').is_file()
+    current=next((p for p in ('rc24/final/map','rc23/final/map','rc22/final/map','rc21/final/map','rc20/final/map','rc19/final/map','rc18/final/map','rc17/map','rc16/final/map','rc15/map','rc14/map','rc13/entrega/map','rc12/map','rc11/map','rc10/map','rc09/map','rc08f/map','rc07f/map','rc06b/map','rc06/map',folder) if (A/p/'summary.json').is_file()
                   and meta(p+'/summary.json')['rust_index_sha256']==rust_hash),None)
     ensure(current is not None,'índice da versão de PC')
     bridge=meta(current+'/summary.json')

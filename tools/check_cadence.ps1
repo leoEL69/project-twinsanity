@@ -15,6 +15,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
     & "$build\cadence.exe"
     if ($LASTEXITCODE -ne 0) { throw "Cadence tests failed" }
+    & "$base\native\build-tools\llvm\bin\clang-cl.exe" /nologo /std:c++17 /EHsc /O2 /MD "/I$eng" "$base\tools\check_play_priority.cpp" $hostLib winmm.lib dbghelp.lib psapi.lib /Fe:play_priority.exe
+    if ($LASTEXITCODE -ne 0) { throw "Play priority compilation failed" }
+    & "$build\play_priority.exe"
+    if ($LASTEXITCODE -ne 0) { throw "Play priority tests failed" }
     & "$base\native\build-tools\llvm\bin\clang-cl.exe" /nologo /std:c++17 /EHsc /O2 /MD "/I$eng" "$base\tools\check_reprojection.cpp" "$eng\engine\platform\ps2e\scene_interpolator.cpp" /Fe:reproject.exe
     if ($LASTEXITCODE -ne 0) { throw "Interpolation compilation failed" }
     & "$build\reproject.exe"

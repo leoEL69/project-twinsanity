@@ -31,7 +31,7 @@ REGIONS = {
 UI = re.compile(r"^\[te.ui\] ([0-9a-f]{16}) (title|font|icon) (\d+)x(\d+) -> (\d+)x(\d+)$", re.M)
 
 
-def collect(folder, after, exe, modern):
+def collect(folder, after, exe, modern, contours=False):
     harness = folder / "harness"
     meta = json.loads((folder / "run.json").read_text(encoding="utf8"))
     runtime = dict(line.split("=", 1) for line in (harness / "run.meta").read_text(encoding="utf8").splitlines()
@@ -52,7 +52,7 @@ def collect(folder, after, exe, modern):
         r"\{0x([0-9a-f]{16})ull,\s*(\d+),\s*(\d+),\s*Page::(\w+)\}", catalog)}
     signatures = sorted({row[0] for row in unique})
     settings = meta["settings"]
-    cap = 16 if modern and after else 0
+    cap = 16 if contours or (modern and after) else 0
     cache = re.findall(r"^\[te\.texture\].*?retained (\d+) B, fallback (\d+),", log, re.M)
 
     def valid_page(k, tag, w, h, a, b):
@@ -86,6 +86,10 @@ def collect(folder, after, exe, modern):
                            log, re.M) == [str(cap)]),
         cache=not modern or (len(cache) == log.count("[te.texture]") > 0
                               and all(int(n) <= 24 * 1024**2 and int(fail) == 0 for n, fail in cache)),
+        contours=not contours or (
+            meta.get("contours") and settings.get("TE_UI_SMOOTH") == str(int(after))
+            and "texture filter title" in log and "video.texture_filter = title" in (folder / "video.ini").read_text()
+            and ("UI contours on" if after else "UI contours off") in log),
         ui_pages=pages == expected and len(rows) == log.count("[te.ui]") and len(signatures) == len(unique)
                  and all(valid_page(*row) for row in rows),
         totem_pt=not enabled or {"58cfc8d131e25c1b", "7e01f448c938dc57"} <= set(signatures))
@@ -101,7 +105,15 @@ def edge_energy(pixels):
     return sum(np.square(np.diff(luma, axis=axis)).mean() for axis in (0, 1)) / 2
 
 
-def compare(root, key, board, modern):
+def roughness(pixels):
+    """Relative high-frequency variation, reported alongside edge energy."""
+    luma = pixels @ np.array([.2126, .7152, .0722])
+    d1 = sum(np.square(np.diff(luma, axis=i)).mean() for i in (0, 1))
+    d2 = sum(np.square(np.diff(luma, n=2, axis=i)).mean() for i in (0, 1))
+    return round(float(d2 / max(d1, 1e-9)), 6)
+
+
+def compare(root, key, board, modern, contours=False):
     path = Path("harness") / f"frame_{key:06d}.ppm"
     frames = []
     for name in RUNS:
@@ -117,6 +129,7 @@ def compare(root, key, board, modern):
         before, after = (edge_energy(frame[area]) for frame in frames)
         regions[name] = dict(changed=int(mask[area].sum()), pixels=int(mask[area].size),
                              mean_absolute=round(float(delta[area].mean()), 4), maximum=int(delta[area].max()),
+                             roughness=[roughness(frame[area]) for frame in frames],
                              energy=[round(float(v), 3) for v in (before, after)],
                              energy_percent=round(float(100*(after/before-1)), 3) if before else None)
     # Exclude the bottom HUD from the left and right background witnesses.
@@ -125,6 +138,8 @@ def compare(root, key, board, modern):
         font = ImageFont.truetype("segoeui.ttf", 19)
         draw = ImageDraw.Draw(board)
         labels = ("RC11 · 4×", "RC12 · até 16×") if modern else ("RC10 · 2×", "RC11 · 4×")
+        if contours:
+            labels = ("RC12 · até 16×", "RC13 · até 16×")
         for column, (src, label) in enumerate(zip((*frames, np.minimum(delta*8, 255)),
                                                  (*labels, "Diferença ampliada 8×"))):
             x = column * 712 + 10
@@ -148,12 +163,13 @@ def compare(root, key, board, modern):
 
 def verify(out, exe):
     root = out / "pausa-bees"
-    modern = any("TE_TEXTURE_DETAIL" in json.loads((root/name/"run.json").read_text(encoding="utf8"))["settings"]
-                 for name in RUNS)
-    runs = {name: collect(root / name, name == "depois", exe, modern) for name in RUNS}
+    meta = [json.loads((root/name/"run.json").read_text(encoding="utf8")) for name in RUNS]
+    modern = any("TE_TEXTURE_DETAIL" in run["settings"] for run in meta)
+    contours = any(run.get("contours") for run in meta)
+    runs = {name: collect(root / name, name == "depois", exe, modern, contours) for name in RUNS}
     old, new = (runs[name] for name in RUNS)
     board = Image.new("RGB", (2136, 987), "#121921")
-    frames = {str(t): compare(root, t, board, modern) for t in KEYS}
+    frames = {str(t): compare(root, t, board, modern, contours) for t in KEYS}
     checks = {key: old[key] == new[key] for key in ("trace", "camera_position", "camera_direction",
               "player_direction", "render_camera", "state", "audio", "profile", "pad", "build")}
     checks.update({name: all(data["checks"].values()) for name, data in runs.items()})
@@ -163,15 +179,27 @@ def verify(out, exe):
                   distinct=all(old["keys"].get(k) != new["keys"].get(k) for k in frames))
     if modern:
         checks["same_pages"] = old["ui_signatures"] == new["ui_signatures"]
-        checks["totem_scale"] = old["totem"] == [512, 512] and new["totem"] == [2048, 2048]
-        checks["edge_contrast"] = all((region["energy_percent"] or 0) > 0
-                                      for frame in frames.values() for region in frame["regions"].values())
-    for group in ("title", "icon", "font"):
+        checks["totem_scale"] = (old["totem"] == ([2048, 2048] if contours else [512, 512])
+                                 and new["totem"] == [2048, 2048])
+        if contours:
+            checks["smoother"] = all(
+                region["roughness"][1] < region["roughness"][0] and region["energy"][1] > .45*region["energy"][0]
+                for frame in frames.values() for name, region in frame["regions"].items()
+                if name in ("title", "icon_wumpa", "icon_crash", "icon_crystal"))
+            # Button legends are part of the font page. Only the illustration
+            # and pictorial icons are processed by the directional filter.
+            checks["font"] = all(frame["regions"][name]["changed"] == 0 for frame in frames.values()
+                                 for name in ("font", "font_hint", "icon_shoulders"))
+        else:
+            checks["edge_contrast"] = all((region["energy_percent"] or 0) > 0
+                                          for frame in frames.values() for region in frame["regions"].values())
+    for group in (("title", "icon") if contours else ("title", "icon", "font")):
         checks[group] = all(reg["changed"] > reg["pixels"]*.01 for row in frames.values()
-                            for name, reg in row["regions"].items() if name.startswith(group))
+                            for name, reg in row["regions"].items() if name.startswith(group)
+                            and not (contours and name == "icon_shoulders"))
     board.save(out / "pausa.png")
     return dict(ok=all(checks.values()), exe_sha256=sha256(exe), checks=checks, runs=runs, frames=frames,
-                comparison="RC11/RC12" if modern else "RC10/RC11",
+                comparison="RC12/RC13" if contours else "RC11/RC12" if modern else "RC10/RC11",
                 regions=REGIONS, stop=STOP, pause=5272, area=bees.AREA)
 
 
@@ -180,6 +208,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--exe", type=Path)
     parser.add_argument("--iso", type=Path)
+    parser.add_argument("--contours", action="store_true", help="Compara os contornos da RC12 e da RC13 no filtro do jogo")
     parser.add_argument("--verify-only", action="store_true", help="Reutiliza os pares antes/depois em pausa-bees")
     args = parser.parse_args()
     out = args.out.resolve()
@@ -191,7 +220,10 @@ def main():
         out.mkdir(parents=True, exist_ok=False)
         args.keys, args.stop, args.stick, args.inverted, args.camera = KEYS, STOP, False, False, 1
         for name in RUNS:
-            bees.run(args, out / "pausa-bees" / name, pause_art=True, pause_resolution=16 if name == "depois" else 0)
+            after = name == "depois"
+            bees.run(args, out / "pausa-bees" / name, pause_art=True,
+                     pause_resolution=16 if args.contours or after else 0,
+                     contours=after if args.contours else None)
     report = verify(out, args.exe)
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     print(report["checks"], flush=True)

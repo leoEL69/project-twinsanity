@@ -1,6 +1,6 @@
 """Capturas breves de cenários no executável NTSC-U de Windows.
 
-Abre o seletor integrado pelos menus, com cartão de teste vazio, e move
+Abre o seletor integrado pelos menus, com cartão isolado de campanha concluída, e move
 o personagem pelo controle. Não usa estados rápidos, alterações de save
 ou comandos de progresso. Cada execução exige uma pasta de saída nova.
 """
@@ -76,11 +76,16 @@ def graphics(values):
 def controls(row, steps, stop):
     # The title of the USA disc differs from the PAL menu fixture by 18 fields.
     src = ROOT / "native/fixtures/padlogs/level_select_row16.padlog"
-    pad = {tick + (18 if tick > 1 else 0): value for tick, value in read_pad(src).items() if tick < 1708}
+    # Open the intermediate chapter page earlier so that the final confirm
+    # still happens on the exact tick used by the original approach.
+    pad = {tick + (18 if 1 < tick < 1400 else -58 if tick >= 1400 else 0): value
+           for tick, value in read_pad(src).items() if tick < 1708}
     for i in range(row + 1):
-        t = 1726 + 12 * i
+        t = 1650 + 12 * i
         pad[t] = ("0040" if i < row else "4000") + " 128 128 128 128"
         pad[t + 4] = "0000 128 128 128 128"
+    pad[t+76] = "4000 128 128 128 128"
+    pad[t+80] = "0000 128 128 128 128"
     for t, lx, ly, *buttons in steps:
         if t <= stop:
             pad[t] = f"{buttons[0] if buttons else 0:04x} {lx} {ly} 128 128"
@@ -99,6 +104,9 @@ def play(exe, out, name, changes, *, iso=None, linked=None):
     out.mkdir(parents=True)
     for sub in ("mc", "mods", "harness"):
         (out / sub).mkdir()
+    card = out / "mc-SLUS-20909"
+    card.mkdir()
+    (card / "campaign.clear").write_text("Twinsanity 24\n", encoding="ascii")
     (out / "video.ini").write_text(PROFILE, encoding="ascii")
     (out / "stage.padlog").write_text(controls(row, steps, stop), encoding="ascii")
     cmd = [str(exe), "--config", "video.ini", "--mc-dir", "mc", "--mods-dir", "mods",
@@ -124,7 +132,7 @@ def play(exe, out, name, changes, *, iso=None, linked=None):
     lines = (out / "game.log").read_text(encoding="utf8", errors="replace").splitlines()
     entry = "levels\\" + (CASES["cortex"][2] if target == CORRIDOR else target)
     target = "levels\\" + target
-    for needle in (f"level_select row {row} chosen -> action 1 warp to '{entry}'", "saves -> the -mods card",
+    for needle in (f"[practice] chapter={row} checkpoint=0 chunk={entry} place=65535", "[campaign] clear=1",
                    "aspect 16:9", "at 4x = 2048x1792", "headless, render thread off", f"--stop-at {stop} reached"):
         require(any(needle in line for line in lines), f"{out} sem confirmação de {needle!r}")
     require(result.returncode == 0, f"Erro ao reproduzir {out}")
